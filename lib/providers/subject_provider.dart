@@ -1,0 +1,337 @@
+import 'package:flutter/foundation.dart';
+import 'package:miplanestudio/models/prerequisite_rules.dart';
+import 'package:miplanestudio/models/subject.dart';
+import 'package:miplanestudio/models/subject_filter.dart';
+import 'package:miplanestudio/services/subject_storage.dart';
+
+class SubjectDraft {
+  const SubjectDraft({
+    required this.code,
+    required this.name,
+    required this.term,
+    required this.status,
+    required this.degreeLevel,
+  });
+
+  final String code;
+  final String name;
+  final String term;
+  final SubjectStatus status;
+  final DegreeLevel degreeLevel;
+}
+
+class SubjectProvider extends ChangeNotifier {
+  SubjectProvider(this._repository);
+
+  final SubjectRepository _repository;
+
+  List<Subject> _subjects = [];
+  SubjectFilter filter = SubjectFilter.todas;
+  bool editMode = false;
+  bool loaded = false;
+  String? loadError;
+  String? saveError;
+  Future<void> _saveChain = Future<void>.value();
+
+  List<Subject> get subjects => List.unmodifiable(_subjects);
+
+  List<Subject> get visibleSubjects =>
+      _subjects.where((subject) => filter.matches(subject, _subjects)).toList();
+
+  Future<void> flush() => _saveChain;
+
+  Future<void> load() async {
+    try {
+      final stored = await _repository.read();
+      if (stored == null) {
+        _subjects = createSeedSubjects();
+        _persist();
+      } else {
+        _subjects = stored;
+        final reverted = _enforceConsistency();
+        if (reverted.isNotEmpty) {
+          _persist();
+        }
+      }
+      loadError = null;
+    } catch (_) {
+      loadError =
+          'No se pudieron leer las materias guardadas. Se cargó el plan de ejemplo.';
+      _subjects = createSeedSubjects();
+      _persist();
+    }
+    loaded = true;
+    notifyListeners();
+  }
+
+  void setEditMode(bool value) {
+    if (editMode == value) {
+      return;
+    }
+    editMode = value;
+    notifyListeners();
+  }
+
+  void setFilter(SubjectFilter value) {
+    if (filter == value) {
+      return;
+    }
+    filter = value;
+    notifyListeners();
+  }
+
+  EnrollmentEvaluation evaluate(Subject subject) =>
+      evaluateEnrollment(subject, _subjects);
+
+  String? cycleStatus(String id) {
+    final index = _indexOf(id);
+    if (index < 0) {
+      return 'No se encontró la materia.';
+    }
+    final current = _subjects[index];
+    final next = current.status.next;
+    if (next != SubjectStatus.pendiente) {
+      final evaluation = evaluateEnrollment(current, _subjects);
+      if (evaluation.missing.isNotEmpty) {
+        return 'No se puede avanzar: falta aprobar ${evaluation.missingLabel}.';
+      }
+    }
+    _subjects[index] = current.copyWith(status: next);
+    final reverted = _enforceConsistency();
+    _persist();
+    notifyListeners();
+    if (reverted.isEmpty) {
+      return null;
+    }
+    return 'Estado actualizado. Volvieron a Pendiente: ${reverted.join(', ')}.';
+  }
+
+  String? addSubject(SubjectDraft draft) {
+    final prepared = _prepareDraft(draft);
+    if (prepared.error != null) {
+      return prepared.error;
+    }
+    final subject = Subject(
+      id: 'subject-${DateTime.now().microsecondsSinceEpoch}',
+      code: prepared.code!,
+      name: prepared.name!,
+      term: prepared.term!,
+      status: SubjectStatus.pendiente,
+      degreeLevel: prepared.degreeLevel!,
+    );
+    if (draft.status != SubjectStatus.pendiente) {
+      final blocked = _statusBlocked(subject, draft.status);
+      if (blocked != null) {
+        return blocked;
+      }
+    }
+    _subjects = [..._subjects, subject.copyWith(status: draft.status)];
+    _enforceConsistency();
+    _persist();
+    notifyListeners();
+    if (!filter.matches(_subjects.last, _subjects)) {
+      return 'Materia agregada. Cambiá el filtro para verla.';
+    }
+    return null;
+  }
+
+  String? updateSubject(String id, SubjectDraft draft) {
+    final index = _indexOf(id);
+    if (index < 0) {
+      return 'No se encontró la materia.';
+    }
+    final current = _subjects[index];
+    final prepared = _prepareDraft(draft, ignoreId: id);
+    if (prepared.error != null) {
+      return prepared.error;
+    }
+    final updated = current.copyWith(
+      code: prepared.code,
+      name: prepared.name,
+      term: prepared.term,
+      status: draft.status,
+      degreeLevel: prepared.degreeLevel,
+    );
+    final blocked = _statusBlocked(updated, draft.status);
+    if (blocked != null) {
+      return blocked;
+    }
+    _subjects[index] = updated;
+    if (current.code != updated.code) {
+      _replaceCode(current.code, updated.code);
+    }
+    final reverted = _enforceConsistency();
+    _persist();
+    notifyListeners();
+    if (reverted.isEmpty) {
+      return null;
+    }
+    return 'Cambios guardados. Volvieron a Pendiente: ${reverted.join(', ')}.';
+  }
+
+  String? updatePrerequisites(String id, List<String> codes) {
+    final index = _indexOf(id);
+    if (index < 0) {
+      return 'No se encontró la materia.';
+    }
+    final current = _subjects[index];
+    final normalized = <String>[];
+    for (final code in codes) {
+      final value = code.trim().toUpperCase();
+      if (value.isEmpty || normalized.contains(value)) {
+        continue;
+      }
+      if (findSubjectByCode(_subjects, value) == null || value == current.code) {
+        return 'Elegí correlativas de la lista de materias existentes.';
+      }
+      normalized.add(value);
+    }
+    if (prerequisitesCreateCycle(
+      code: current.code,
+      prerequisites: normalized,
+      catalog: _subjects,
+    )) {
+      return 'Esas correlativas forman un ciclo. Elegí otra combinación.';
+    }
+    _subjects[index] = current.copyWith(prerequisites: normalized);
+    final reverted = _enforceConsistency();
+    _persist();
+    notifyListeners();
+    if (reverted.isEmpty) {
+      return null;
+    }
+    return 'Correlativas actualizadas. Volvieron a Pendiente: ${reverted.join(', ')}.';
+  }
+
+  void deleteSubject(String id) {
+    final index = _indexOf(id);
+    if (index < 0) {
+      return;
+    }
+    final code = _subjects[index].code;
+    _subjects = [
+      for (final subject in _subjects)
+        if (subject.id != id)
+          subject.copyWith(
+            prerequisites: subject.prerequisites
+                .where((item) => item != code)
+                .toList(),
+          ),
+    ];
+    _persist();
+    notifyListeners();
+  }
+
+  int _indexOf(String id) => _subjects.indexWhere((subject) => subject.id == id);
+
+  _PreparedDraft _prepareDraft(SubjectDraft draft, {String? ignoreId}) {
+    final code = draft.code.trim().toUpperCase();
+    final name = draft.name.trim();
+    final term = draft.term.trim();
+    if (!RegExp(r'^[A-Z0-9][A-Z0-9_-]{1,15}$').hasMatch(code)) {
+      return const _PreparedDraft(
+        error: 'El código debe tener de 2 a 16 letras o números. Ejemplo: MAT101.',
+      );
+    }
+    if (name.isEmpty) {
+      return const _PreparedDraft(error: 'Escribí el nombre de la materia.');
+    }
+    if (term.isEmpty) {
+      return const _PreparedDraft(error: 'Indicá el cuatrimestre o el año.');
+    }
+    final duplicate = _subjects.any(
+      (subject) => subject.id != ignoreId && subject.code == code,
+    );
+    if (duplicate) {
+      return _PreparedDraft(error: 'Ya existe una materia con el código $code.');
+    }
+    return _PreparedDraft(
+      code: code,
+      name: name,
+      term: term,
+      degreeLevel: draft.degreeLevel,
+    );
+  }
+
+  String? _statusBlocked(Subject subject, SubjectStatus status) {
+    if (status == SubjectStatus.pendiente) {
+      return null;
+    }
+    final evaluation = evaluateEnrollment(
+      subject.copyWith(status: SubjectStatus.pendiente),
+      _subjects,
+    );
+    if (evaluation.missing.isEmpty) {
+      return null;
+    }
+    return 'No puede quedar en ${status.label}: falta aprobar ${evaluation.missingLabel}.';
+  }
+
+  void _replaceCode(String oldCode, String newCode) {
+    _subjects = [
+      for (final subject in _subjects)
+        subject.copyWith(
+          prerequisites: [
+            for (final code in subject.prerequisites)
+              if (code == oldCode) newCode else code,
+          ],
+        ),
+    ];
+  }
+
+  List<String> _enforceConsistency() {
+    final reverted = <String>[];
+    var changed = true;
+    while (changed) {
+      changed = false;
+      for (var index = 0; index < _subjects.length; index++) {
+        final subject = _subjects[index];
+        if (subject.status == SubjectStatus.pendiente) {
+          continue;
+        }
+        final evaluation = evaluateEnrollment(subject, _subjects);
+        if (evaluation.missing.isEmpty) {
+          continue;
+        }
+        _subjects[index] = subject.copyWith(status: SubjectStatus.pendiente);
+        reverted.add('${subject.name} (${subject.code})');
+        changed = true;
+      }
+    }
+    return reverted;
+  }
+
+  void _persist() {
+    final snapshot = [..._subjects];
+    _saveChain = _saveChain.then((_) => _writeSnapshot(snapshot));
+  }
+
+  Future<void> _writeSnapshot(List<Subject> snapshot) async {
+    try {
+      await _repository.write(snapshot);
+      if (saveError != null) {
+        saveError = null;
+        notifyListeners();
+      }
+    } catch (_) {
+      saveError = 'No se pudieron guardar los cambios en el dispositivo.';
+      notifyListeners();
+    }
+  }
+}
+
+class _PreparedDraft {
+  const _PreparedDraft({
+    this.code,
+    this.name,
+    this.term,
+    this.degreeLevel,
+    this.error,
+  });
+
+  final String? code;
+  final String? name;
+  final String? term;
+  final DegreeLevel? degreeLevel;
+  final String? error;
+}

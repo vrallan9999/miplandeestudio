@@ -1,0 +1,31 @@
+# Reglas de desarrollo — Mi Plan Estudio (Flutter)
+
+## Arquitectura
+
+Usa arquitectura limpia. Separa el código de la app dentro de `lib/` en estas carpetas:
+
+- `lib/models/` — entidades y modelos de datos
+- `lib/providers/` — estado de la app (ChangeNotifier y similares)
+- `lib/screens/` — pantallas
+- `lib/services/` — acceso a datos, APIs y lógica de infraestructura
+- `lib/widgets/` — componentes de UI reutilizables
+
+Coloca cada archivo nuevo en la carpeta que corresponde a su responsabilidad. No mezcles modelos, estado, pantallas y servicios en el mismo archivo.
+
+## Diseño
+
+- Usa Material Design 3.
+- Tipografía de alta legibilidad y alto contraste.
+- Diseño adaptable para celular (Android) y escritorio (Windows): layouts que se ajusten al ancho disponible, sin asumir solo una pantalla móvil.
+
+## Estado
+
+Usa el paquete `provider` para el manejo de estado.
+
+## Dependencias
+
+Cada vez que agregues un paquete nuevo:
+
+1. Agrégalo en `pubspec.yaml`.
+2. Instálalo ejecutando `flutter pub get`.
+3. Verifica que no haya errores de compilación antes de dar la tarea por terminada.

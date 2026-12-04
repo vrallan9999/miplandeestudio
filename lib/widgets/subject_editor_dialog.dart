@@ -1,0 +1,173 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:miplanestudio/models/subject.dart';
+import 'package:miplanestudio/providers/subject_provider.dart';
+import 'package:provider/provider.dart';
+
+Future<SubjectDraft?> showSubjectEditorDialog({
+  required BuildContext context,
+  Subject? subject,
+}) {
+  return showDialog<SubjectDraft>(
+    context: context,
+    builder: (context) => _SubjectEditorDialog(subject: subject),
+  );
+}
+
+class _SubjectEditorDialog extends StatefulWidget {
+  const _SubjectEditorDialog({this.subject});
+
+  final Subject? subject;
+
+  @override
+  State<_SubjectEditorDialog> createState() => _SubjectEditorDialogState();
+}
+
+class _SubjectEditorDialogState extends State<_SubjectEditorDialog> {
+  final _formKey = GlobalKey<FormState>();
+  late final TextEditingController _codeController;
+  late final TextEditingController _nameController;
+  late final TextEditingController _termController;
+  late SubjectStatus _status;
+  late DegreeLevel _degreeLevel;
+
+  @override
+  void initState() {
+    super.initState();
+    final subject = widget.subject;
+    _codeController = TextEditingController(text: subject?.code ?? '');
+    _nameController = TextEditingController(text: subject?.name ?? '');
+    _termController = TextEditingController(text: subject?.term ?? '');
+    _status = subject?.status ?? SubjectStatus.pendiente;
+    _degreeLevel = subject?.degreeLevel ?? DegreeLevel.pregrado;
+  }
+
+  @override
+  void dispose() {
+    _codeController.dispose();
+    _nameController.dispose();
+    _termController.dispose();
+    super.dispose();
+  }
+
+  void _save() {
+    if (_formKey.currentState?.validate() != true) {
+      return;
+    }
+    Navigator.of(context).pop(
+      SubjectDraft(
+        code: _codeController.text,
+        name: _nameController.text,
+        term: _termController.text,
+        status: _status,
+        degreeLevel: _degreeLevel,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final editing = widget.subject != null;
+    final textTheme = Theme.of(context).textTheme;
+    return AlertDialog(
+      title: Text(editing ? 'Editar materia' : 'Nueva materia'),
+      content: Form(
+        key: _formKey,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextFormField(
+                controller: _codeController,
+                textCapitalization: TextCapitalization.characters,
+                decoration: const InputDecoration(
+                  labelText: 'Código',
+                  hintText: 'MAT101',
+                ),
+                validator: (value) {
+                  final code = (value ?? '').trim().toUpperCase();
+                  if (!RegExp(r'^[A-Z0-9][A-Z0-9_-]{1,15}$').hasMatch(code)) {
+                    return 'Usá de 2 a 16 letras o números. Ejemplo: MAT101.';
+                  }
+                  final taken = context.read<SubjectProvider>().subjects.any(
+                    (subject) =>
+                        subject.id != widget.subject?.id && subject.code == code,
+                  );
+                  if (taken) {
+                    return 'Ya existe una materia con el código $code.';
+                  }
+                  return null;
+                },
+              ),
+              const SizedBox(height: 12),
+              TextFormField(
+                controller: _nameController,
+                textCapitalization: TextCapitalization.sentences,
+                decoration: const InputDecoration(labelText: 'Nombre'),
+                validator: (value) {
+                  if ((value ?? '').trim().isEmpty) {
+                    return 'Escribí el nombre de la materia.';
+                  }
+                  return null;
+                },
+              ),
+              const SizedBox(height: 12),
+              TextFormField(
+                controller: _termController,
+                decoration: const InputDecoration(
+                  labelText: 'Cuatrimestre o año',
+                  hintText: '1° Cuatrimestre',
+                ),
+                validator: (value) {
+                  if ((value ?? '').trim().isEmpty) {
+                    return 'Indicá el cuatrimestre o el año.';
+                  }
+                  return null;
+                },
+              ),
+              const SizedBox(height: 12),
+              DropdownButtonFormField<SubjectStatus>(
+                initialValue: _status,
+                decoration: const InputDecoration(labelText: 'Estado'),
+                items: [
+                  for (final status in SubjectStatus.values)
+                    DropdownMenuItem(value: status, child: Text(status.label)),
+                ],
+                onChanged: (value) {
+                  if (value != null) {
+                    setState(() => _status = value);
+                  }
+                },
+              ),
+              const SizedBox(height: 12),
+              DropdownButtonFormField<DegreeLevel>(
+                initialValue: _degreeLevel,
+                decoration: const InputDecoration(labelText: 'Nivel'),
+                items: [
+                  for (final level in DegreeLevel.values)
+                    DropdownMenuItem(value: level, child: Text(level.label)),
+                ],
+                onChanged: (value) {
+                  if (value != null) {
+                    setState(() => _degreeLevel = value);
+                  }
+                },
+              ),
+              const SizedBox(height: 12),
+              Text(
+                'En curso y Aprobado solo se permiten si las correlativas ya están aprobadas.',
+                style: textTheme.bodyMedium,
+              ),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancelar'),
+        ),
+        FilledButton(onPressed: _save, child: const Text('Guardar')),
+      ],
+    );
+  }
+}
