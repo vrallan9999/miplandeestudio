@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:miplanestudio/models/prerequisite_rules.dart';
 import 'package:miplanestudio/models/subject.dart';
 import 'package:miplanestudio/providers/subject_provider.dart';
+import 'package:miplanestudio/services/backup_service.dart';
 import 'package:miplanestudio/services/excel_service.dart';
 import 'package:miplanestudio/widgets/filter_bar.dart';
 import 'package:miplanestudio/widgets/mode_switch.dart';
@@ -20,22 +21,44 @@ class HomeScreen extends StatelessWidget {
     return Scaffold(
       appBar: AppBar(
         title: const Text('Mi Plan de Estudio'),
-        actions: provider.editMode
-            ? [
-                IconButton(
-                  key: const ValueKey('excel-template-button'),
-                  tooltip: 'Descargar plantilla Excel',
-                  icon: const Icon(Icons.download_outlined),
-                  onPressed: () => _downloadTemplate(context),
-                ),
-                IconButton(
-                  key: const ValueKey('excel-import-button'),
-                  tooltip: 'Importar desde Excel',
-                  icon: const Icon(Icons.upload_file_outlined),
-                  onPressed: () => _importFromExcel(context),
-                ),
-              ]
-            : null,
+        actions: [
+          PopupMenuButton<String>(
+            key: const ValueKey('backup-menu'),
+            tooltip: 'Respaldo / Backup',
+            icon: const Icon(Icons.backup_outlined),
+            onSelected: (value) {
+              if (value == 'export') {
+                _exportBackup(context);
+              } else if (value == 'restore') {
+                _restoreBackup(context);
+              }
+            },
+            itemBuilder: (context) => const [
+              PopupMenuItem(
+                value: 'export',
+                child: Text('Exportar copia de seguridad'),
+              ),
+              PopupMenuItem(
+                value: 'restore',
+                child: Text('Restaurar copia de seguridad'),
+              ),
+            ],
+          ),
+          if (provider.editMode) ...[
+            IconButton(
+              key: const ValueKey('excel-template-button'),
+              tooltip: 'Descargar plantilla Excel',
+              icon: const Icon(Icons.download_outlined),
+              onPressed: () => _downloadTemplate(context),
+            ),
+            IconButton(
+              key: const ValueKey('excel-import-button'),
+              tooltip: 'Importar desde Excel',
+              icon: const Icon(Icons.upload_file_outlined),
+              onPressed: () => _importFromExcel(context),
+            ),
+          ],
+        ],
         bottom: const PreferredSize(
           preferredSize: Size.fromHeight(64),
           child: Padding(
@@ -519,6 +542,180 @@ Future<void> _showImportReportDialog(
                   Padding(
                     padding: const EdgeInsets.only(bottom: 4),
                     child: Text('• $warning', style: warningStyle),
+                  ),
+              ],
+              if (report.reverted.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                Text(
+                  'Volvieron a Pendiente por correlativas faltantes:',
+                  style: warningStyle,
+                ),
+                const SizedBox(height: 4),
+                for (final subject in report.reverted)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 4),
+                    child: Text('• $subject', style: warningStyle),
+                  ),
+              ],
+            ],
+          ),
+        ),
+        actions: [
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('Aceptar'),
+          ),
+        ],
+      );
+    },
+  );
+}
+
+Future<void> _exportBackup(BuildContext context) async {
+  final provider = context.read<SubjectProvider>();
+  final service = BackupService();
+  try {
+    final now = DateTime.now();
+    final bytes = service.serialize(provider.subjects, now: now);
+    final savedUri = await FilePicker.saveFile(
+      dialogTitle: 'Guardar copia de seguridad',
+      fileName: service.buildFileName(date: now),
+      mimeType: 'application/json',
+      bytes: bytes,
+      windowsOptions: const WindowsOptions(saveExtensions: ['json']),
+    );
+    if (savedUri == null || !context.mounted) {
+      return;
+    }
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Copia de seguridad exportada.')),
+    );
+  } catch (_) {
+    if (context.mounted) {
+      _showMessage(context, 'No se pudo exportar la copia de seguridad.');
+    }
+  }
+}
+
+Future<void> _restoreBackup(BuildContext context) async {
+  final provider = context.read<SubjectProvider>();
+  final service = BackupService();
+  final PlatformFile? file;
+  try {
+    file = await FilePicker.pickFile(
+      dialogTitle: 'Elegir copia de seguridad',
+      type: FileType.custom,
+      allowedExtensions: const ['json'],
+    );
+  } catch (_) {
+    if (context.mounted) {
+      _showMessage(context, 'No se pudo abrir el selector de archivos.');
+    }
+    return;
+  }
+  if (file == null || !context.mounted) {
+    return;
+  }
+
+  final List<Subject> subjects;
+  try {
+    final bytes = await file.readAsBytes();
+    subjects = service.parseBytes(bytes);
+  } on FormatException catch (error) {
+    if (context.mounted) {
+      _showMessage(context, error.message.toString());
+    }
+    return;
+  } catch (_) {
+    if (context.mounted) {
+      _showMessage(
+        context,
+        'No se pudo leer el archivo. Asegurate de que sea una copia de seguridad válida.',
+      );
+    }
+    return;
+  }
+  if (!context.mounted) {
+    return;
+  }
+
+  final confirmed = await showDialog<bool>(
+    context: context,
+    builder: (dialogContext) {
+      return AlertDialog(
+        title: const Text('Restaurar copia de seguridad'),
+        content: Text(
+          'Se encontraron ${subjects.length} '
+          '${subjects.length == 1 ? 'materia' : 'materias'} en "${file!.name}".\n\n'
+          'Esto reemplazará el plan actual y no se puede deshacer.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            key: const ValueKey('restore-confirm'),
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('Restaurar'),
+          ),
+        ],
+      );
+    },
+  );
+  if (confirmed != true || !context.mounted) {
+    return;
+  }
+
+  final report = provider.importSubjects(
+    subjects,
+    mode: SubjectImportMode.replace,
+  );
+  if (!context.mounted) {
+    return;
+  }
+  await _showRestoreReportDialog(context, report: report);
+}
+
+Future<void> _showRestoreReportDialog(
+  BuildContext context, {
+  required SubjectImportReport report,
+}) {
+  return showDialog<void>(
+    context: context,
+    builder: (dialogContext) {
+      final theme = Theme.of(dialogContext);
+      final warningStyle = theme.textTheme.bodyMedium?.copyWith(
+        color: const Color(0xFF7A2E00),
+        fontWeight: FontWeight.w700,
+      );
+      return AlertDialog(
+        title: const Text('Restauración completada'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Se restauraron ${report.imported} '
+                '${report.imported == 1 ? 'materia' : 'materias'}.',
+              ),
+              if (report.skippedDuplicates > 0) ...[
+                const SizedBox(height: 12),
+                Text(
+                  'Se omitieron ${report.skippedDuplicates} '
+                  '${report.skippedDuplicates == 1 ? 'materia repetida' : 'materias repetidas'} del respaldo.',
+                  style: warningStyle,
+                ),
+              ],
+              if (report.skippedInvalid.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                Text('Materias omitidas:', style: warningStyle),
+                const SizedBox(height: 4),
+                for (final skipped in report.skippedInvalid)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 4),
+                    child: Text('• $skipped', style: warningStyle),
                   ),
               ],
               if (report.reverted.isNotEmpty) ...[
