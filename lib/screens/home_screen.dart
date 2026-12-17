@@ -1,7 +1,9 @@
+import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:miplanestudio/models/prerequisite_rules.dart';
 import 'package:miplanestudio/models/subject.dart';
 import 'package:miplanestudio/providers/subject_provider.dart';
+import 'package:miplanestudio/services/excel_service.dart';
 import 'package:miplanestudio/widgets/filter_bar.dart';
 import 'package:miplanestudio/widgets/mode_switch.dart';
 import 'package:miplanestudio/widgets/prerequisites_dialog.dart';
@@ -18,6 +20,22 @@ class HomeScreen extends StatelessWidget {
     return Scaffold(
       appBar: AppBar(
         title: const Text('Mi Plan de Estudio'),
+        actions: provider.editMode
+            ? [
+                IconButton(
+                  key: const ValueKey('excel-template-button'),
+                  tooltip: 'Descargar plantilla Excel',
+                  icon: const Icon(Icons.download_outlined),
+                  onPressed: () => _downloadTemplate(context),
+                ),
+                IconButton(
+                  key: const ValueKey('excel-import-button'),
+                  tooltip: 'Importar desde Excel',
+                  icon: const Icon(Icons.upload_file_outlined),
+                  onPressed: () => _importFromExcel(context),
+                ),
+              ]
+            : null,
         bottom: const PreferredSize(
           preferredSize: Size.fromHeight(64),
           child: Padding(
@@ -54,9 +72,7 @@ class _PlanBody extends StatelessWidget {
       children: [
         const FilterBar(),
         if (provider.loadError != null || provider.saveError != null)
-          _MessageBanner(
-            message: provider.saveError ?? provider.loadError!,
-          ),
+          _MessageBanner(message: provider.saveError ?? provider.loadError!),
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
           child: Align(
@@ -155,7 +171,8 @@ class _SubjectBoard extends StatelessWidget {
                       editMode: editMode,
                       onCycle: () => _cycle(context, subject.id),
                       onEdit: () => _edit(context, subject),
-                      onPrerequisites: () => _editPrerequisites(context, subject),
+                      onPrerequisites: () =>
+                          _editPrerequisites(context, subject),
                       onDelete: () => _delete(context, subject),
                     ),
                   ),
@@ -210,11 +227,17 @@ Future<void> _addSubject(BuildContext context) async {
 }
 
 Future<void> _edit(BuildContext context, Subject subject) async {
-  final draft = await showSubjectEditorDialog(context: context, subject: subject);
+  final draft = await showSubjectEditorDialog(
+    context: context,
+    subject: subject,
+  );
   if (draft == null || !context.mounted) {
     return;
   }
-  final message = context.read<SubjectProvider>().updateSubject(subject.id, draft);
+  final message = context.read<SubjectProvider>().updateSubject(
+    subject.id,
+    draft,
+  );
   _showMessage(context, message);
 }
 
@@ -265,6 +288,264 @@ Future<void> _delete(BuildContext context, Subject subject) async {
 void _cycle(BuildContext context, String id) {
   final message = context.read<SubjectProvider>().cycleStatus(id);
   _showMessage(context, message);
+}
+
+Future<void> _downloadTemplate(BuildContext context) async {
+  final service = ExcelService();
+  try {
+    final bytes = service.buildTemplateBytes();
+    final savedUri = await FilePicker.saveFile(
+      dialogTitle: 'Guardar plantilla Excel',
+      fileName: 'plantilla_materias.xlsx',
+      mimeType:
+          'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      bytes: bytes,
+      windowsOptions: const WindowsOptions(saveExtensions: ['xlsx']),
+    );
+    if (savedUri == null || !context.mounted) {
+      return;
+    }
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Plantilla Excel descargada.')),
+    );
+  } catch (_) {
+    if (context.mounted) {
+      _showMessage(context, 'No se pudo guardar la plantilla Excel.');
+    }
+  }
+}
+
+Future<void> _importFromExcel(BuildContext context) async {
+  final provider = context.read<SubjectProvider>();
+  final service = ExcelService();
+  final PlatformFile? file;
+  try {
+    file = await FilePicker.pickFile(
+      dialogTitle: 'Elegir archivo Excel',
+      type: FileType.custom,
+      allowedExtensions: const ['xlsx'],
+    );
+  } catch (_) {
+    if (context.mounted) {
+      _showMessage(context, 'No se pudo abrir el selector de archivos.');
+    }
+    return;
+  }
+  if (file == null || !context.mounted) {
+    return;
+  }
+
+  final ExcelImportResult result;
+  try {
+    final bytes = await file.readAsBytes();
+    result = service.parseBytes(bytes);
+  } on FormatException catch (error) {
+    if (context.mounted) {
+      _showMessage(context, error.message.toString());
+    }
+    return;
+  } catch (_) {
+    if (context.mounted) {
+      _showMessage(
+        context,
+        'No se pudo leer el archivo. Asegurate de que sea un Excel (.xlsx) válido.',
+      );
+    }
+    return;
+  }
+  if (!context.mounted) {
+    return;
+  }
+
+  if (result.subjects.isEmpty) {
+    await _showImportErrorsDialog(context, result);
+    return;
+  }
+
+  final mode = await _askImportMode(context, result);
+  if (mode == null || !context.mounted) {
+    return;
+  }
+
+  final report = provider.importSubjects(result.subjects, mode: mode);
+  if (!context.mounted) {
+    return;
+  }
+  await _showImportReportDialog(
+    context,
+    result: result,
+    report: report,
+    mode: mode,
+  );
+}
+
+Future<SubjectImportMode?> _askImportMode(
+  BuildContext context,
+  ExcelImportResult result,
+) {
+  return showDialog<SubjectImportMode>(
+    context: context,
+    builder: (dialogContext) {
+      return AlertDialog(
+        title: const Text('Importar desde Excel'),
+        content: Text(
+          'Se encontraron ${result.validRows} '
+          '${result.validRows == 1 ? 'materia válida' : 'materias válidas'}'
+          '${result.hasErrors ? ' y ${result.rejectedRows} '
+                    '${result.rejectedRows == 1 ? 'fila con errores de formato que no se importará' : 'filas con errores de formato que no se importarán'}' : ''}. '
+          '¿Qué querés hacer con el plan actual?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('Cancelar'),
+          ),
+          OutlinedButton(
+            key: const ValueKey('import-append'),
+            onPressed: () =>
+                Navigator.of(dialogContext).pop(SubjectImportMode.append),
+            child: const Text('Agregar a las materias existentes'),
+          ),
+          FilledButton(
+            key: const ValueKey('import-replace'),
+            onPressed: () =>
+                Navigator.of(dialogContext).pop(SubjectImportMode.replace),
+            child: const Text('Reemplazar el plan actual'),
+          ),
+        ],
+      );
+    },
+  );
+}
+
+Future<void> _showImportErrorsDialog(
+  BuildContext context,
+  ExcelImportResult result,
+) {
+  return showDialog<void>(
+    context: context,
+    builder: (dialogContext) {
+      return AlertDialog(
+        title: const Text('No se importaron materias'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                result.hasErrors
+                    ? 'Todas las filas tuvieron errores de formato:'
+                    : 'El archivo no contiene filas de materias.',
+              ),
+              if (result.hasErrors) ...[
+                const SizedBox(height: 8),
+                for (final error in result.errors)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 4),
+                    child: Text('• $error'),
+                  ),
+              ],
+            ],
+          ),
+        ),
+        actions: [
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('Aceptar'),
+          ),
+        ],
+      );
+    },
+  );
+}
+
+Future<void> _showImportReportDialog(
+  BuildContext context, {
+  required ExcelImportResult result,
+  required SubjectImportReport report,
+  required SubjectImportMode mode,
+}) {
+  final warnings = <String>[];
+  if (report.skippedDuplicates > 0) {
+    warnings.add(
+      'Se omitieron ${report.skippedDuplicates} '
+      '${report.skippedDuplicates == 1 ? 'materia con un código que ya existía' : 'materias con códigos que ya existían'}.',
+    );
+  }
+  for (final skipped in report.skippedInvalid) {
+    warnings.add(skipped);
+  }
+  final modeLabel = mode == SubjectImportMode.replace
+      ? 'reemplazando el plan anterior'
+      : 'agregándolas a las materias existentes';
+
+  return showDialog<void>(
+    context: context,
+    builder: (dialogContext) {
+      final theme = Theme.of(dialogContext);
+      final warningStyle = theme.textTheme.bodyMedium?.copyWith(
+        color: const Color(0xFF7A2E00),
+        fontWeight: FontWeight.w700,
+      );
+      return AlertDialog(
+        title: const Text('Importación completada'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Se importaron ${report.imported} '
+                '${report.imported == 1 ? 'materia' : 'materias'} $modeLabel.',
+              ),
+              if (result.hasErrors) ...[
+                const SizedBox(height: 12),
+                Text(
+                  'Filas con errores de formato (no se importaron):',
+                  style: warningStyle,
+                ),
+                const SizedBox(height: 4),
+                for (final error in result.errors)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 4),
+                    child: Text('• $error'),
+                  ),
+              ],
+              if (warnings.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                Text('Avisos:', style: warningStyle),
+                const SizedBox(height: 4),
+                for (final warning in warnings)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 4),
+                    child: Text('• $warning', style: warningStyle),
+                  ),
+              ],
+              if (report.reverted.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                Text(
+                  'Volvieron a Pendiente por correlativas faltantes:',
+                  style: warningStyle,
+                ),
+                const SizedBox(height: 4),
+                for (final subject in report.reverted)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 4),
+                    child: Text('• $subject', style: warningStyle),
+                  ),
+              ],
+            ],
+          ),
+        ),
+        actions: [
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('Aceptar'),
+          ),
+        ],
+      );
+    },
+  );
 }
 
 void _showMessage(BuildContext context, String? message) {

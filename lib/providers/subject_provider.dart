@@ -20,8 +20,29 @@ class SubjectDraft {
   final DegreeLevel degreeLevel;
 }
 
+enum SubjectImportMode { replace, append }
+
+class SubjectImportReport {
+  const SubjectImportReport({
+    required this.imported,
+    required this.skippedDuplicates,
+    required this.skippedInvalid,
+    required this.reverted,
+  });
+
+  final int imported;
+  final int skippedDuplicates;
+  final List<String> skippedInvalid;
+  final List<String> reverted;
+
+  bool get hasWarnings =>
+      skippedDuplicates > 0 || skippedInvalid.isNotEmpty || reverted.isNotEmpty;
+}
+
 class SubjectProvider extends ChangeNotifier {
   SubjectProvider(this._repository);
+
+  static final RegExp codePattern = RegExp(r'^[A-Z0-9][A-Z0-9_-]{1,15}$');
 
   final SubjectRepository _repository;
 
@@ -55,8 +76,7 @@ class SubjectProvider extends ChangeNotifier {
       }
       loadError = null;
     } catch (_) {
-      loadError =
-          'No se pudieron leer las materias guardadas. Se cargó el plan de ejemplo.';
+      loadError = 'No se pudieron leer las materias guardadas. Se cargó el plan de ejemplo.';
       _subjects = createSeedSubjects();
       _persist();
     }
@@ -181,7 +201,8 @@ class SubjectProvider extends ChangeNotifier {
       if (value.isEmpty || normalized.contains(value)) {
         continue;
       }
-      if (findSubjectByCode(_subjects, value) == null || value == current.code) {
+      if (findSubjectByCode(_subjects, value) == null ||
+          value == current.code) {
         return 'Elegí correlativas de la lista de materias existentes.';
       }
       normalized.add(value);
@@ -203,6 +224,83 @@ class SubjectProvider extends ChangeNotifier {
     return 'Correlativas actualizadas. Volvieron a Pendiente: ${reverted.join(', ')}.';
   }
 
+  SubjectImportReport importSubjects(
+    List<Subject> incoming, {
+    SubjectImportMode mode = SubjectImportMode.append,
+  }) {
+    final base = mode == SubjectImportMode.replace
+        ? <Subject>[]
+        : [..._subjects];
+    final codes = base.map((subject) => subject.code).toSet();
+    final timestamp = DateTime.now().microsecondsSinceEpoch;
+    final skippedInvalid = <String>[];
+    final skippedPrerequisites = <String>{};
+    var added = 0;
+    var skippedDuplicates = 0;
+    var nextId = 0;
+
+    for (final raw in incoming) {
+      final code = raw.code.trim().toUpperCase();
+      final name = raw.name.trim();
+      final term = raw.term.trim();
+      if (!codePattern.hasMatch(code)) {
+        skippedInvalid.add('Código inválido: "${raw.code}".');
+        continue;
+      }
+      if (name.isEmpty) {
+        skippedInvalid.add('$code: el nombre está vacío.');
+        continue;
+      }
+      if (term.isEmpty) {
+        skippedInvalid.add('$code: el cuatrimestre está vacío.');
+        continue;
+      }
+      if (codes.contains(code)) {
+        skippedDuplicates++;
+        continue;
+      }
+
+      final normalizedPrerequisites = <String>[];
+      for (final prerequisite in raw.prerequisites) {
+        final value = prerequisite.trim().toUpperCase();
+        if (value.isEmpty || normalizedPrerequisites.contains(value)) {
+          continue;
+        }
+        if (!codePattern.hasMatch(value)) {
+          skippedPrerequisites.add('$code: correlativa inválida "$value".');
+          continue;
+        }
+        normalizedPrerequisites.add(value);
+      }
+
+      base.add(
+        Subject(
+          id: 'import-$timestamp-${nextId++}',
+          code: code,
+          name: name,
+          term: term,
+          status: raw.status,
+          degreeLevel: raw.degreeLevel,
+          prerequisites: normalizedPrerequisites,
+        ),
+      );
+      codes.add(code);
+      added++;
+    }
+
+    skippedInvalid.addAll(skippedPrerequisites);
+    _subjects = base;
+    final reverted = _enforceConsistency();
+    _persist();
+    notifyListeners();
+    return SubjectImportReport(
+      imported: added,
+      skippedDuplicates: skippedDuplicates,
+      skippedInvalid: List.unmodifiable(skippedInvalid),
+      reverted: List.unmodifiable(reverted),
+    );
+  }
+
   void deleteSubject(String id) {
     final index = _indexOf(id);
     if (index < 0) {
@@ -222,15 +320,17 @@ class SubjectProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  int _indexOf(String id) => _subjects.indexWhere((subject) => subject.id == id);
+  int _indexOf(String id) =>
+      _subjects.indexWhere((subject) => subject.id == id);
 
   _PreparedDraft _prepareDraft(SubjectDraft draft, {String? ignoreId}) {
     final code = draft.code.trim().toUpperCase();
     final name = draft.name.trim();
     final term = draft.term.trim();
-    if (!RegExp(r'^[A-Z0-9][A-Z0-9_-]{1,15}$').hasMatch(code)) {
+    if (!codePattern.hasMatch(code)) {
       return const _PreparedDraft(
-        error: 'El código debe tener de 2 a 16 letras o números. Ejemplo: MAT101.',
+        error:
+            'El código debe tener de 2 a 16 letras o números. Ejemplo: MAT101.',
       );
     }
     if (name.isEmpty) {
@@ -243,7 +343,9 @@ class SubjectProvider extends ChangeNotifier {
       (subject) => subject.id != ignoreId && subject.code == code,
     );
     if (duplicate) {
-      return _PreparedDraft(error: 'Ya existe una materia con el código $code.');
+      return _PreparedDraft(
+        error: 'Ya existe una materia con el código $code.',
+      );
     }
     return _PreparedDraft(
       code: code,
