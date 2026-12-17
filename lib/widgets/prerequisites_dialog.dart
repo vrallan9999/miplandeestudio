@@ -51,14 +51,14 @@ class _PrerequisitesDialogState extends State<_PrerequisitesDialog> {
         .where((subject) => subject.id != widget.subject.id)
         .toList();
     final cycleMessage = _cycleMessage;
-    final screen = MediaQuery.sizeOf(context);
     return AlertDialog(
       title: Text('Correlativas de ${widget.subject.code}'),
+      // AlertDialog envuelve su contenido en un IntrinsicWidth, por lo que no
+      // puede contener listas perezosas (ni siquiera con shrinkWrap). Dejamos
+      // que el propio diálogo aporte el scroll con `scrollable`.
+      scrollable: true,
       content: ConstrainedBox(
-        constraints: BoxConstraints(
-          maxWidth: 480,
-          maxHeight: screen.height * 0.55,
-        ),
+        constraints: const BoxConstraints(maxWidth: 480),
         child: options.isEmpty
             ? const Text('Todavía no hay otras materias para elegir.')
             : Column(
@@ -69,31 +69,24 @@ class _PrerequisitesDialogState extends State<_PrerequisitesDialog> {
                     'Marcá las materias que hay que aprobar antes de cursar esta.',
                   ),
                   const SizedBox(height: 8),
-                  Flexible(
-                    child: ListView(
-                      shrinkWrap: true,
-                      children: [
-                        for (final option in options)
-                          CheckboxListTile(
-                            contentPadding: EdgeInsets.zero,
-                            value: _selected.contains(option.code),
-                            title: Text('${option.code} · ${option.name}'),
-                            subtitle: Text(
-                              '${option.status.label} · ${option.degreeLevel.label}',
-                            ),
-                            onChanged: (checked) {
-                              setState(() {
-                                if (checked ?? false) {
-                                  _selected.add(option.code);
-                                } else {
-                                  _selected.remove(option.code);
-                                }
-                              });
-                            },
-                          ),
-                      ],
+                  for (final option in options)
+                    CheckboxListTile(
+                      contentPadding: EdgeInsets.zero,
+                      value: _selected.contains(option.code),
+                      title: Text('${option.code} · ${option.name}'),
+                      subtitle: Text(
+                        '${option.status.label} · ${option.degreeLevel.label}',
+                      ),
+                      onChanged: (checked) {
+                        setState(() {
+                          if (checked ?? false) {
+                            _selected.add(option.code);
+                          } else {
+                            _selected.remove(option.code);
+                          }
+                        });
+                      },
                     ),
-                  ),
                   if (cycleMessage != null) ...[
                     const SizedBox(height: 8),
                     Text(

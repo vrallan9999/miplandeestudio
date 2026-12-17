@@ -70,95 +70,96 @@ class _SubjectEditorDialogState extends State<_SubjectEditorDialog> {
     final textTheme = Theme.of(context).textTheme;
     return AlertDialog(
       title: Text(editing ? 'Editar materia' : 'Nueva materia'),
+      // El contenido queda dentro del IntrinsicWidth de AlertDialog, así que
+      // evitamos anidar viewports propios y usamos el scroll del diálogo.
+      scrollable: true,
       content: Form(
         key: _formKey,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextFormField(
-                controller: _codeController,
-                textCapitalization: TextCapitalization.characters,
-                decoration: const InputDecoration(
-                  labelText: 'Código',
-                  hintText: 'MAT101',
-                ),
-                validator: (value) {
-                  final code = (value ?? '').trim().toUpperCase();
-                  if (!RegExp(r'^[A-Z0-9][A-Z0-9_-]{1,15}$').hasMatch(code)) {
-                    return 'Usá de 2 a 16 letras o números. Ejemplo: MAT101.';
-                  }
-                  final taken = context.read<SubjectProvider>().subjects.any(
-                    (subject) =>
-                        subject.id != widget.subject?.id && subject.code == code,
-                  );
-                  if (taken) {
-                    return 'Ya existe una materia con el código $code.';
-                  }
-                  return null;
-                },
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextFormField(
+              controller: _codeController,
+              textCapitalization: TextCapitalization.characters,
+              decoration: const InputDecoration(
+                labelText: 'Código',
+                hintText: 'MAT101',
               ),
-              const SizedBox(height: 12),
-              TextFormField(
-                controller: _nameController,
-                textCapitalization: TextCapitalization.sentences,
-                decoration: const InputDecoration(labelText: 'Nombre'),
-                validator: (value) {
-                  if ((value ?? '').trim().isEmpty) {
-                    return 'Escribí el nombre de la materia.';
-                  }
-                  return null;
-                },
+              validator: (value) {
+                final code = (value ?? '').trim().toUpperCase();
+                if (!RegExp(r'^[A-Z0-9][A-Z0-9_-]{1,15}$').hasMatch(code)) {
+                  return 'Usá de 2 a 16 letras o números. Ejemplo: MAT101.';
+                }
+                final taken = context.read<SubjectProvider>().subjects.any(
+                  (subject) =>
+                      subject.id != widget.subject?.id && subject.code == code,
+                );
+                if (taken) {
+                  return 'Ya existe una materia con el código $code.';
+                }
+                return null;
+              },
+            ),
+            const SizedBox(height: 12),
+            TextFormField(
+              controller: _nameController,
+              textCapitalization: TextCapitalization.sentences,
+              decoration: const InputDecoration(labelText: 'Nombre'),
+              validator: (value) {
+                if ((value ?? '').trim().isEmpty) {
+                  return 'Escribí el nombre de la materia.';
+                }
+                return null;
+              },
+            ),
+            const SizedBox(height: 12),
+            TextFormField(
+              controller: _termController,
+              decoration: const InputDecoration(
+                labelText: 'Cuatrimestre o año',
+                hintText: '1° Cuatrimestre',
               ),
-              const SizedBox(height: 12),
-              TextFormField(
-                controller: _termController,
-                decoration: const InputDecoration(
-                  labelText: 'Cuatrimestre o año',
-                  hintText: '1° Cuatrimestre',
-                ),
-                validator: (value) {
-                  if ((value ?? '').trim().isEmpty) {
-                    return 'Indicá el cuatrimestre o el año.';
-                  }
-                  return null;
-                },
-              ),
-              const SizedBox(height: 12),
-              DropdownButtonFormField<SubjectStatus>(
-                initialValue: _status,
-                decoration: const InputDecoration(labelText: 'Estado'),
-                items: [
-                  for (final status in SubjectStatus.values)
-                    DropdownMenuItem(value: status, child: Text(status.label)),
-                ],
-                onChanged: (value) {
-                  if (value != null) {
-                    setState(() => _status = value);
-                  }
-                },
-              ),
-              const SizedBox(height: 12),
-              DropdownButtonFormField<DegreeLevel>(
-                initialValue: _degreeLevel,
-                decoration: const InputDecoration(labelText: 'Nivel'),
-                items: [
-                  for (final level in DegreeLevel.values)
-                    DropdownMenuItem(value: level, child: Text(level.label)),
-                ],
-                onChanged: (value) {
-                  if (value != null) {
-                    setState(() => _degreeLevel = value);
-                  }
-                },
-              ),
-              const SizedBox(height: 12),
-              Text(
-                'En curso y Aprobado solo se permiten si las correlativas ya están aprobadas.',
-                style: textTheme.bodyMedium,
-              ),
-            ],
-          ),
+              validator: (value) {
+                if ((value ?? '').trim().isEmpty) {
+                  return 'Indicá el cuatrimestre o el año.';
+                }
+                return null;
+              },
+            ),
+            const SizedBox(height: 12),
+            DropdownButtonFormField<SubjectStatus>(
+              initialValue: _status,
+              decoration: const InputDecoration(labelText: 'Estado'),
+              items: [
+                for (final status in SubjectStatus.values)
+                  DropdownMenuItem(value: status, child: Text(status.label)),
+              ],
+              onChanged: (value) {
+                if (value != null) {
+                  setState(() => _status = value);
+                }
+              },
+            ),
+            const SizedBox(height: 12),
+            DropdownButtonFormField<DegreeLevel>(
+              initialValue: _degreeLevel,
+              decoration: const InputDecoration(labelText: 'Nivel'),
+              items: [
+                for (final level in DegreeLevel.values)
+                  DropdownMenuItem(value: level, child: Text(level.label)),
+              ],
+              onChanged: (value) {
+                if (value != null) {
+                  setState(() => _degreeLevel = value);
+                }
+              },
+            ),
+            const SizedBox(height: 12),
+            Text(
+              'En curso y Aprobado solo se permiten si las correlativas ya están aprobadas.',
+              style: textTheme.bodyMedium,
+            ),
+          ],
         ),
       ),
       actions: [
