@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:miplanestudio/models/prerequisite_rules.dart';
 import 'package:miplanestudio/models/subject.dart';
 import 'package:miplanestudio/models/subject_filter.dart';
+import 'package:miplanestudio/services/plan_settings_storage.dart';
 import 'package:miplanestudio/services/subject_storage.dart';
 
 class SubjectDraft {
@@ -40,13 +41,18 @@ class SubjectImportReport {
 }
 
 class SubjectProvider extends ChangeNotifier {
-  SubjectProvider(this._repository);
+  SubjectProvider(this._repository, {PlanSettingsRepository? settings})
+    : _settings = settings;
 
   static final RegExp codePattern = RegExp(r'^[A-Z0-9][A-Z0-9_-]{1,15}$');
 
+  static const String defaultCareerName = 'Mi Plan de Estudio';
+
   final SubjectRepository _repository;
+  final PlanSettingsRepository? _settings;
 
   List<Subject> _subjects = [];
+  String _careerName = '';
   SubjectFilter filter = SubjectFilter.todas;
   bool editMode = false;
   bool loaded = false;
@@ -56,12 +62,25 @@ class SubjectProvider extends ChangeNotifier {
 
   List<Subject> get subjects => List.unmodifiable(_subjects);
 
+  String get careerName =>
+      _careerName.trim().isEmpty ? defaultCareerName : _careerName.trim();
+
   List<Subject> get visibleSubjects =>
       _subjects.where((subject) => filter.matches(subject, _subjects)).toList();
+
+  int countFor(SubjectFilter value) => value.count(_subjects);
 
   Future<void> flush() => _saveChain;
 
   Future<void> load() async {
+    final settings = _settings;
+    if (settings != null) {
+      try {
+        _careerName = (await settings.readCareerName())?.trim() ?? '';
+      } catch (_) {
+        _careerName = '';
+      }
+    }
     try {
       final stored = await _repository.read();
       if (stored == null) {
@@ -90,6 +109,31 @@ class SubjectProvider extends ChangeNotifier {
     }
     editMode = value;
     notifyListeners();
+  }
+
+  void setCareerName(String value) {
+    final normalized = value.trim();
+    if (_careerName == normalized) {
+      return;
+    }
+    _careerName = normalized;
+    notifyListeners();
+    final settings = _settings;
+    if (settings == null) {
+      return;
+    }
+    _saveChain = _saveChain.then((_) async {
+      try {
+        await settings.writeCareerName(normalized);
+        if (saveError != null) {
+          saveError = null;
+          notifyListeners();
+        }
+      } catch (_) {
+        saveError = 'No se pudieron guardar los cambios en el dispositivo.';
+        notifyListeners();
+      }
+    });
   }
 
   void setFilter(SubjectFilter value) {

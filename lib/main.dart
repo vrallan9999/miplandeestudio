@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:miplanestudio/providers/subject_provider.dart';
 import 'package:miplanestudio/screens/home_screen.dart';
+import 'package:miplanestudio/services/plan_settings_storage.dart';
 import 'package:miplanestudio/services/subject_storage.dart';
 import 'package:provider/provider.dart';
 
@@ -10,14 +11,18 @@ void main() {
 }
 
 class MiPlanEstudioApp extends StatelessWidget {
-  const MiPlanEstudioApp({super.key, this.repository});
+  const MiPlanEstudioApp({super.key, this.repository, this.settingsRepository});
 
   final SubjectRepository? repository;
+  final PlanSettingsRepository? settingsRepository;
 
   @override
   Widget build(BuildContext context) {
     return ChangeNotifierProvider(
-      create: (_) => SubjectProvider(repository ?? SubjectStorage())..load(),
+      create: (_) => SubjectProvider(
+        repository ?? SubjectStorage(),
+        settings: settingsRepository ?? PlanSettingsStorage(),
+      )..load(),
       child: MaterialApp(
         title: 'Mi Plan de Estudio',
         theme: buildAppTheme(),

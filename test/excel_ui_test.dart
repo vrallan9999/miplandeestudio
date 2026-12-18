@@ -15,7 +15,7 @@ void main() {
     expect(find.byTooltip('Descargar plantilla Excel'), findsNothing);
     expect(find.byTooltip('Importar desde Excel'), findsNothing);
 
-    await tester.tap(find.text('Edición'));
+    await tester.tap(find.byTooltip('Edición'));
     await tester.pumpAndSettle();
 
     expect(find.byTooltip('Descargar plantilla Excel'), findsOneWidget);

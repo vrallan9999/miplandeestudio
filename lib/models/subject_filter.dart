@@ -30,4 +30,7 @@ enum SubjectFilter {
     SubjectFilter.licenciatura =>
       subject.degreeLevel == DegreeLevel.licenciatura,
   };
+
+  int count(List<Subject> catalog) =>
+      catalog.where((subject) => matches(subject, catalog)).length;
 }

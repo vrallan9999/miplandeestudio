@@ -10,35 +10,48 @@ class FilterBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final provider = context.watch<SubjectProvider>();
     final scheme = Theme.of(context).colorScheme;
-    return SizedBox(
-      height: 64,
-      child: ListView.separated(
-        scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-        itemCount: SubjectFilter.values.length,
-        separatorBuilder: (context, index) => const SizedBox(width: 8),
-        itemBuilder: (context, index) {
-          final filter = SubjectFilter.values[index];
-          final selected = provider.filter == filter;
-          return FilterChip(
-            key: ValueKey('filter-${filter.name}'),
-            label: Text(filter.label),
-            selected: selected,
-            showCheckmark: false,
-            labelStyle: TextStyle(
-              color: selected ? scheme.onPrimary : const Color(0xFF101418),
-              fontWeight: FontWeight.w800,
-              fontSize: 15,
-            ),
-            selectedColor: scheme.primary,
-            backgroundColor: scheme.surface,
-            side: BorderSide(
-              color: selected ? scheme.primary : const Color(0xFF101418),
-              width: 1.4,
-            ),
-            onSelected: (_) => provider.setFilter(filter),
-          );
-        },
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+      child: Align(
+        alignment: Alignment.centerLeft,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 1120),
+          child: Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            children: [
+              for (final filter in SubjectFilter.values)
+                FilterChip(
+                  key: ValueKey('filter-${filter.name}'),
+                  label: Text('${filter.label} (${provider.countFor(filter)})'),
+                  selected: provider.filter == filter,
+                  showCheckmark: false,
+                  visualDensity: VisualDensity.compact,
+                  materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 4,
+                    vertical: 2,
+                  ),
+                  labelStyle: TextStyle(
+                    color: provider.filter == filter
+                        ? scheme.onPrimary
+                        : const Color(0xFF101418),
+                    fontWeight: FontWeight.w800,
+                    fontSize: 14,
+                  ),
+                  selectedColor: scheme.primary,
+                  backgroundColor: scheme.surface,
+                  side: BorderSide(
+                    color: provider.filter == filter
+                        ? scheme.primary
+                        : const Color(0xFF101418),
+                    width: 1.4,
+                  ),
+                  onSelected: (_) => provider.setFilter(filter),
+                ),
+            ],
+          ),
+        ),
       ),
     );
   }

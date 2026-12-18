@@ -3,6 +3,7 @@ import 'package:miplanestudio/models/prerequisite_rules.dart';
 import 'package:miplanestudio/models/subject.dart';
 import 'package:miplanestudio/models/subject_filter.dart';
 import 'package:miplanestudio/providers/subject_provider.dart';
+import 'package:miplanestudio/services/plan_settings_storage.dart';
 import 'package:miplanestudio/services/subject_storage.dart';
 
 void main() {
@@ -22,10 +23,7 @@ void main() {
     final evaluation = evaluateEnrollment(fisica, catalog);
 
     expect(evaluation.blocked, isTrue);
-    expect(
-      evaluation.missing.map((item) => item.code),
-      ['FIS101', 'MAT102'],
-    );
+    expect(evaluation.missing.map((item) => item.code), ['FIS101', 'MAT102']);
     expect(evaluation.missingLabel, contains('Física I'));
     expect(evaluation.missingLabel, contains('Matemática II'));
   });
@@ -58,39 +56,53 @@ void main() {
     await provider.load();
 
     final blocked = provider.cycleStatus('seed-fis201');
-    final fisicaDos = provider.subjects.firstWhere((subject) => subject.code == 'FIS201');
+    final fisicaDos = provider.subjects.firstWhere(
+      (subject) => subject.code == 'FIS201',
+    );
     expect(blocked, contains('falta aprobar'));
     expect(fisicaDos.status, SubjectStatus.pendiente);
 
     final enabled = provider.cycleStatus('seed-fis101');
-    final fisicaUno = provider.subjects.firstWhere((subject) => subject.code == 'FIS101');
+    final fisicaUno = provider.subjects.firstWhere(
+      (subject) => subject.code == 'FIS101',
+    );
     expect(enabled, isNull);
     expect(fisicaUno.status, SubjectStatus.enCurso);
   });
 
-  test('volver a pendiente una aprobada destraba en cadena a sus dependientes', () async {
-    final provider = SubjectProvider(MemorySubjectStorage());
-    await provider.load();
+  test(
+    'volver a pendiente una aprobada destraba en cadena a sus dependientes',
+    () async {
+      final provider = SubjectProvider(MemorySubjectStorage());
+      await provider.load();
 
-    final message = provider.cycleStatus('seed-mat101');
-    final matematica = provider.subjects.firstWhere((subject) => subject.code == 'MAT101');
-    final matematicaDos = provider.subjects.firstWhere((subject) => subject.code == 'MAT102');
+      final message = provider.cycleStatus('seed-mat101');
+      final matematica = provider.subjects.firstWhere(
+        (subject) => subject.code == 'MAT101',
+      );
+      final matematicaDos = provider.subjects.firstWhere(
+        (subject) => subject.code == 'MAT102',
+      );
 
-    expect(matematica.status, SubjectStatus.pendiente);
-    expect(matematicaDos.status, SubjectStatus.pendiente);
-    expect(message, contains('Matemática II'));
-  });
+      expect(matematica.status, SubjectStatus.pendiente);
+      expect(matematicaDos.status, SubjectStatus.pendiente);
+      expect(message, contains('Matemática II'));
+    },
+  );
 
-  test('el filtro de habilitadas muestra solo materias pendientes destrabadas', () async {
-    final provider = SubjectProvider(MemorySubjectStorage());
-    await provider.load();
-    provider.setFilter(SubjectFilter.habilitadas);
+  test(
+    'el filtro de habilitadas muestra solo materias pendientes destrabadas',
+    () async {
+      final provider = SubjectProvider(MemorySubjectStorage());
+      await provider.load();
+      provider.setFilter(SubjectFilter.habilitadas);
 
-    expect(
-      provider.visibleSubjects.map((subject) => subject.code),
-      ['FIS101', 'INF201'],
-    );
-  });
+      expect(provider.visibleSubjects.map((subject) => subject.code), [
+        'FIS101',
+        'INF201',
+      ]);
+    },
+  );
 
   test('relee el plan guardado sin volver a insertar el ejemplo', () async {
     final storage = MemorySubjectStorage()
@@ -112,6 +124,74 @@ void main() {
     expect(provider.subjects.single.code, 'HIS101');
     expect(storage.writes, 0);
   });
+
+  test('los filtros cuentan las materias actuales', () async {
+    final provider = SubjectProvider(MemorySubjectStorage());
+    await provider.load();
+
+    expect(provider.countFor(SubjectFilter.todas), 6);
+    expect(provider.countFor(SubjectFilter.habilitadas), 2);
+    expect(provider.countFor(SubjectFilter.aprobadas), 2);
+    expect(provider.countFor(SubjectFilter.enCurso), 1);
+    expect(provider.countFor(SubjectFilter.pendientes), 3);
+    expect(provider.countFor(SubjectFilter.pregrado), 4);
+    expect(provider.countFor(SubjectFilter.licenciatura), 2);
+
+    provider.cycleStatus('seed-fis101');
+    expect(provider.countFor(SubjectFilter.habilitadas), 1);
+    expect(provider.countFor(SubjectFilter.enCurso), 2);
+    expect(provider.countFor(SubjectFilter.pendientes), 2);
+
+    provider.importSubjects([
+      Subject(
+        id: 'extra',
+        code: 'HIS101',
+        name: 'Historia',
+        term: '1° año',
+        status: SubjectStatus.pendiente,
+        degreeLevel: DegreeLevel.licenciatura,
+      ),
+    ]);
+    expect(provider.countFor(SubjectFilter.todas), 7);
+    expect(provider.countFor(SubjectFilter.pendientes), 3);
+    expect(provider.countFor(SubjectFilter.licenciatura), 3);
+  });
+
+  test('el nombre de la carrera se guarda y se recupera', () async {
+    final settings = MemoryPlanSettings();
+    final provider = SubjectProvider(
+      MemorySubjectStorage(),
+      settings: settings,
+    );
+    await provider.load();
+
+    expect(provider.careerName, SubjectProvider.defaultCareerName);
+
+    provider.setCareerName('  Licenciatura en Sistemas  ');
+    await provider.flush();
+
+    expect(provider.careerName, 'Licenciatura en Sistemas');
+    expect(settings.storedName, 'Licenciatura en Sistemas');
+
+    final reloaded = SubjectProvider(
+      MemorySubjectStorage(),
+      settings: settings,
+    );
+    await reloaded.load();
+    expect(reloaded.careerName, 'Licenciatura en Sistemas');
+  });
+}
+
+class MemoryPlanSettings implements PlanSettingsRepository {
+  String? storedName;
+
+  @override
+  Future<String?> readCareerName() async => storedName;
+
+  @override
+  Future<void> writeCareerName(String name) async {
+    storedName = name;
+  }
 }
 
 class MemorySubjectStorage implements SubjectRepository {

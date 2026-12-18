@@ -31,13 +31,13 @@ class SubjectCard extends StatelessWidget {
     final card = Card(
       margin: EdgeInsets.zero,
       child: Padding(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Wrap(
-              spacing: 8,
-              runSpacing: 8,
+              spacing: 6,
+              runSpacing: 4,
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 _Badge(
@@ -58,42 +58,56 @@ class SubjectCard extends StatelessWidget {
                   background: const Color(0xFFF4F7FB),
                   border: const Color(0xFF243246),
                 ),
+                _Badge(
+                  label: subject.term,
+                  foreground: const Color(0xFF243246),
+                  background: const Color(0xFFF4F7FB),
+                  border: const Color(0xFF5B6878),
+                ),
               ],
             ),
-            const SizedBox(height: 12),
-            Text(subject.name, style: theme.textTheme.titleMedium),
-            const SizedBox(height: 4),
-            Text(subject.term, style: theme.textTheme.bodyLarge),
-            const SizedBox(height: 8),
-            Text(prerequisitesText, style: theme.textTheme.bodyMedium),
+            const SizedBox(height: 6),
+            Text(
+              subject.name,
+              style: theme.textTheme.titleMedium?.copyWith(
+                fontSize: 17,
+                height: 1.2,
+              ),
+            ),
+            const SizedBox(height: 2),
+            Text(
+              prerequisitesText,
+              style: theme.textTheme.bodySmall?.copyWith(
+                fontSize: 13.5,
+                height: 1.25,
+                color: const Color(0xFF3A4654),
+              ),
+            ),
             if (evaluation.pending) ...[
-              const SizedBox(height: 12),
+              const SizedBox(height: 6),
               _GateBanner(evaluation: evaluation),
             ],
             if (editMode) ...[
-              const SizedBox(height: 12),
+              const SizedBox(height: 6),
               Wrap(
-                spacing: 8,
-                runSpacing: 8,
+                spacing: 6,
+                runSpacing: 4,
                 children: [
-                  OutlinedButton.icon(
+                  _CardAction(
+                    icon: Icons.edit_outlined,
+                    label: 'Editar',
                     onPressed: onEdit,
-                    icon: const Icon(Icons.edit_outlined),
-                    label: const Text('Editar'),
                   ),
-                  OutlinedButton.icon(
+                  _CardAction(
+                    icon: Icons.account_tree_outlined,
+                    label: 'Correlativas',
                     onPressed: onPrerequisites,
-                    icon: const Icon(Icons.account_tree_outlined),
-                    label: const Text('Correlativas'),
                   ),
-                  OutlinedButton.icon(
+                  _CardAction(
+                    icon: Icons.delete_outline,
+                    label: 'Eliminar',
                     onPressed: onDelete,
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: const Color(0xFF8E1212),
-                      side: const BorderSide(color: Color(0xFF8E1212)),
-                    ),
-                    icon: const Icon(Icons.delete_outline),
-                    label: const Text('Eliminar'),
+                    danger: true,
                   ),
                 ],
               ),
@@ -124,6 +138,39 @@ class SubjectCard extends StatelessWidget {
   }
 }
 
+class _CardAction extends StatelessWidget {
+  const _CardAction({
+    required this.icon,
+    required this.label,
+    required this.onPressed,
+    this.danger = false,
+  });
+
+  final IconData icon;
+  final String label;
+  final VoidCallback? onPressed;
+  final bool danger;
+
+  @override
+  Widget build(BuildContext context) {
+    return OutlinedButton.icon(
+      onPressed: onPressed,
+      style: OutlinedButton.styleFrom(
+        minimumSize: const Size(0, 34),
+        padding: const EdgeInsets.symmetric(horizontal: 10),
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        visualDensity: VisualDensity.compact,
+        iconSize: 17,
+        textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+        foregroundColor: danger ? const Color(0xFF8E1212) : null,
+        side: danger ? const BorderSide(color: Color(0xFF8E1212)) : null,
+      ),
+      icon: Icon(icon),
+      label: Text(label),
+    );
+  }
+}
+
 class _GateBanner extends StatelessWidget {
   const _GateBanner({required this.evaluation});
 
@@ -144,11 +191,11 @@ class _GateBanner extends StatelessWidget {
         : 'Todas las correlativas están aprobadas.';
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(12),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
       decoration: BoxDecoration(
         color: background,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: foreground, width: 1.5),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: foreground, width: 1.2),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -156,8 +203,9 @@ class _GateBanner extends StatelessWidget {
           Icon(
             blocked ? Icons.lock_outline : Icons.lock_open_outlined,
             color: foreground,
+            size: 18,
           ),
-          const SizedBox(width: 8),
+          const SizedBox(width: 6),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -167,13 +215,17 @@ class _GateBanner extends StatelessWidget {
                   style: TextStyle(
                     color: foreground,
                     fontWeight: FontWeight.w800,
-                    fontSize: 16,
+                    fontSize: 13.5,
+                    height: 1.2,
                   ),
                 ),
-                const SizedBox(height: 2),
                 Text(
                   detail,
-                  style: TextStyle(color: foreground, fontSize: 16, height: 1.4),
+                  style: TextStyle(
+                    color: foreground,
+                    fontSize: 13,
+                    height: 1.25,
+                  ),
                 ),
               ],
             ),
@@ -200,7 +252,7 @@ class _Badge extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
       decoration: BoxDecoration(
         color: background,
         borderRadius: BorderRadius.circular(999),
@@ -211,7 +263,8 @@ class _Badge extends StatelessWidget {
         style: TextStyle(
           color: foreground,
           fontWeight: FontWeight.w800,
-          fontSize: 14,
+          fontSize: 12.5,
+          height: 1.2,
         ),
       ),
     );

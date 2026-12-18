@@ -20,7 +20,12 @@ class HomeScreen extends StatelessWidget {
     final provider = context.watch<SubjectProvider>();
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Mi Plan de Estudio'),
+        titleSpacing: 16,
+        title: _CareerTitle(
+          name: provider.careerName,
+          editable: provider.editMode,
+          onEdit: () => _editCareerName(context),
+        ),
         actions: [
           PopupMenuButton<String>(
             key: const ValueKey('backup-menu'),
@@ -58,14 +63,11 @@ class HomeScreen extends StatelessWidget {
               onPressed: () => _importFromExcel(context),
             ),
           ],
-        ],
-        bottom: const PreferredSize(
-          preferredSize: Size.fromHeight(64),
-          child: Padding(
-            padding: EdgeInsets.fromLTRB(16, 0, 16, 12),
-            child: ModeSwitch(),
+          const Padding(
+            padding: EdgeInsets.only(left: 4, right: 12),
+            child: Center(child: ModeSwitch()),
           ),
-        ),
+        ],
       ),
       body: provider.loaded
           ? const _PlanBody()
@@ -96,36 +98,37 @@ class _PlanBody extends StatelessWidget {
         const FilterBar(),
         if (provider.loadError != null || provider.saveError != null)
           _MessageBanner(message: provider.saveError ?? provider.loadError!),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-          child: Align(
-            alignment: Alignment.centerLeft,
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 1120),
-              child: Text(
-                provider.editMode
-                    ? 'En Edición podés agregar materias, cambiar sus datos, elegir correlativas o eliminarlas.'
-                    : 'En Solo Lectura, tocá o hacé clic en una materia para cambiar su estado: Pendiente, En curso y Aprobado.',
-                style: theme.textTheme.bodyLarge,
-              ),
-            ),
-          ),
-        ),
-        if (provider.editMode)
+        if (!provider.editMode)
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+            padding: const EdgeInsets.fromLTRB(12, 0, 12, 4),
             child: Align(
               alignment: Alignment.centerLeft,
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 1120),
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: FilledButton.icon(
-                    key: const ValueKey('add-subject'),
-                    onPressed: () => _addSubject(context),
-                    icon: const Icon(Icons.add),
-                    label: const Text('Agregar materia'),
+                child: Text(
+                  'Tocá o hacé clic en una materia para cambiar su estado: Pendiente, En curso y Aprobado.',
+                  style: theme.textTheme.bodyMedium?.copyWith(fontSize: 14),
+                ),
+              ),
+            ),
+          ),
+        if (provider.editMode)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 0, 12, 4),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 1120),
+                child: FilledButton.icon(
+                  key: const ValueKey('add-subject'),
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size(0, 40),
+                    padding: const EdgeInsets.symmetric(horizontal: 14),
+                    visualDensity: VisualDensity.compact,
                   ),
+                  onPressed: () => _addSubject(context),
+                  icon: const Icon(Icons.add, size: 18),
+                  label: const Text('Agregar materia'),
                 ),
               ),
             ),
@@ -166,11 +169,11 @@ class _SubjectBoard extends StatelessWidget {
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        const spacing = 16.0;
+        const spacing = 12.0;
         final wide = constraints.maxWidth >= 900;
         final contentWidth = wide
-            ? (constraints.maxWidth - 32).clamp(0, 1120).toDouble()
-            : constraints.maxWidth - 32;
+            ? (constraints.maxWidth - 24).clamp(0, 1120).toDouble()
+            : constraints.maxWidth - 24;
         final columns = contentWidth >= 760 ? 2 : 1;
         final cardWidth = columns == 1
             ? contentWidth
@@ -178,7 +181,7 @@ class _SubjectBoard extends StatelessWidget {
         return Align(
           alignment: Alignment.topCenter,
           child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
+            padding: const EdgeInsets.fromLTRB(12, 4, 12, 16),
             child: Wrap(
               spacing: spacing,
               runSpacing: spacing,
@@ -216,7 +219,7 @@ class _MessageBanner extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+      padding: const EdgeInsets.fromLTRB(12, 0, 12, 4),
       child: DecoratedBox(
         decoration: BoxDecoration(
           color: const Color(0xFFFFF3D6),
@@ -224,13 +227,13 @@ class _MessageBanner extends StatelessWidget {
           border: Border.all(color: const Color(0xFF5C3B00)),
         ),
         child: Padding(
-          padding: const EdgeInsets.all(12),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
           child: Text(
             message,
             style: const TextStyle(
               color: Color(0xFF3D2800),
-              fontSize: 16,
-              height: 1.4,
+              fontSize: 14,
+              height: 1.3,
               fontWeight: FontWeight.w700,
             ),
           ),
@@ -238,6 +241,102 @@ class _MessageBanner extends StatelessWidget {
       ),
     );
   }
+}
+
+class _CareerTitle extends StatelessWidget {
+  const _CareerTitle({
+    required this.name,
+    required this.editable,
+    required this.onEdit,
+  });
+
+  final String name;
+  final bool editable;
+  final VoidCallback onEdit;
+
+  @override
+  Widget build(BuildContext context) {
+    final title = Text(name, maxLines: 1, overflow: TextOverflow.ellipsis);
+    if (!editable) {
+      return title;
+    }
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Flexible(
+          child: Tooltip(
+            message: 'Editar nombre de la carrera',
+            child: InkWell(
+              onTap: onEdit,
+              borderRadius: BorderRadius.circular(8),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                child: title,
+              ),
+            ),
+          ),
+        ),
+        IconButton(
+          key: const ValueKey('edit-career-name'),
+          tooltip: 'Editar nombre de la carrera',
+          visualDensity: VisualDensity.compact,
+          icon: const Icon(Icons.drive_file_rename_outline, size: 20),
+          onPressed: onEdit,
+        ),
+      ],
+    );
+  }
+}
+
+Future<void> _editCareerName(BuildContext context) async {
+  final provider = context.read<SubjectProvider>();
+  var value = provider.careerName;
+  final formKey = GlobalKey<FormState>();
+  final name = await showDialog<String>(
+    context: context,
+    builder: (dialogContext) {
+      return AlertDialog(
+        title: const Text('Nombre de la carrera'),
+        scrollable: true,
+        content: Form(
+          key: formKey,
+          child: TextFormField(
+            key: const ValueKey('career-name-field'),
+            initialValue: value,
+            autofocus: true,
+            textCapitalization: TextCapitalization.sentences,
+            decoration: const InputDecoration(
+              labelText: 'Carrera',
+              hintText: 'Ej. Licenciatura en Sistemas',
+            ),
+            onChanged: (text) => value = text,
+            validator: (text) => (text ?? '').trim().isEmpty
+                ? 'Escribí el nombre de la carrera.'
+                : null,
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            key: const ValueKey('career-name-save'),
+            onPressed: () {
+              if (formKey.currentState?.validate() == true) {
+                Navigator.of(dialogContext).pop(value);
+              }
+            },
+            child: const Text('Guardar'),
+          ),
+        ],
+      );
+    },
+  );
+  if (name == null || !context.mounted) {
+    return;
+  }
+  provider.setCareerName(name);
 }
 
 Future<void> _addSubject(BuildContext context) async {
