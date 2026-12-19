@@ -27,6 +27,11 @@ void main() {
       expect(find.text('Licenciatura (2)'), findsOneWidget);
       expect(find.text('Bloqueada'), findsOneWidget);
       expect(find.text('Habilitada para cursar'), findsWidgets);
+      expect(find.textContaining('Tocá o hacé clic'), findsNothing);
+      expect(find.text('Sin correlativas'), findsNothing);
+      expect(find.textContaining('Correlativas:'), findsNothing);
+      expect(find.text('Todas las correlativas están aprobadas.'), findsNothing);
+      expect(find.textContaining('Falta aprobar'), findsNothing);
       expect(find.text('Eliminar'), findsNothing);
       expect(find.text('Agregar materia'), findsNothing);
       expect(find.byKey(const ValueKey('edit-career-name')), findsNothing);
@@ -145,11 +150,95 @@ void main() {
       final rect = tester.getRect(find.byKey(ValueKey('subject-$code')));
       expect(
         rect.bottom,
-        lessThanOrEqualTo(800),
-        reason: '$code debería entrar completa en la vista.',
+        lessThanOrEqualTo(568),
+        reason: '$code debería entrar completo en la mitad superior de la vista.',
       );
     }
   });
+
+  testWidgets(
+    'las correlativas se muestran como chips dentro del estado de cursada',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      await tester.pumpWidget(const MiPlanEstudioApp());
+      await _pumpUntilFound(tester, find.text('FIS101'));
+
+      // FIS101 está pendiente y su correlativa MAT101 está aprobada.
+      final aprobada = find.byKey(
+        const ValueKey('prerequisite-FIS101-MAT101'),
+      );
+      expect(aprobada, findsOneWidget);
+      expect(
+        find.descendant(
+          of: aprobada,
+          matching: find.byIcon(Icons.check_circle_outline),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: aprobada, matching: find.byType(InkWell)),
+        findsNothing,
+      );
+      expect(
+        find.descendant(of: aprobada, matching: find.byType(TextButton)),
+        findsNothing,
+      );
+      expect(find.text('MAT101'), findsWidgets);
+      expect(
+        find.descendant(of: aprobada, matching: find.text('MAT101')),
+        findsOneWidget,
+      );
+      expect(find.text('Sin correlativas'), findsNothing);
+      expect(find.textContaining('Correlativas:'), findsNothing);
+      expect(find.text('Todas las correlativas están aprobadas.'), findsNothing);
+      expect(find.textContaining('Falta aprobar'), findsNothing);
+
+      // FIS201 está bloqueada por FIS101 y MAT102, ambas sin aprobar.
+      final pendienteFis101 = find.byKey(
+        const ValueKey('prerequisite-FIS201-FIS101'),
+      );
+      final pendienteMat102 = find.byKey(
+        const ValueKey('prerequisite-FIS201-MAT102'),
+      );
+      expect(pendienteFis101, findsOneWidget);
+      expect(pendienteMat102, findsOneWidget);
+      for (final chip in [pendienteFis101, pendienteMat102]) {
+        expect(
+          find.descendant(of: chip, matching: find.byIcon(Icons.lock_outline)),
+          findsOneWidget,
+        );
+      }
+
+      // Al cambiar el estado, los chips se actualizan en tiempo real.
+      final cycleMat101 = find.byKey(const ValueKey('cycle-MAT101'));
+      await tester.ensureVisible(cycleMat101);
+      await tester.pump();
+      await tester.tap(cycleMat101);
+      await tester.pump();
+
+      expect(
+        find.descendant(
+          of: aprobada,
+          matching: find.byIcon(Icons.check_circle_outline),
+        ),
+        findsNothing,
+      );
+      expect(
+        find.descendant(
+          of: aprobada,
+          matching: find.byIcon(Icons.lock_outline),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('subject-FIS101')),
+          matching: find.text('Bloqueada'),
+        ),
+        findsOneWidget,
+      );
+    },
+  );
 
   testWidgets(
     'en pantallas angostas los filtros pasan a otra línea sin desbordar',

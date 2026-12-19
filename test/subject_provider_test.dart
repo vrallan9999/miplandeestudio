@@ -28,6 +28,39 @@ void main() {
     expect(evaluation.missingLabel, contains('Matemática II'));
   });
 
+  test('describe el estado de cada correlativa para las tarjetas', () {
+    final catalog = createSeedSubjects();
+
+    final fisicaDos = catalog.firstWhere((subject) => subject.code == 'FIS201');
+    final bloqueadas = evaluatePrerequisites(fisicaDos, catalog);
+    expect(bloqueadas.map((item) => item.code), ['FIS101', 'MAT102']);
+    expect(bloqueadas.map((item) => item.approved), [false, false]);
+    expect(bloqueadas.first.name, 'Física I');
+
+    final fisicaUno = catalog.firstWhere((subject) => subject.code == 'FIS101');
+    final aprobada = evaluatePrerequisites(fisicaUno, catalog).single;
+    expect(aprobada.code, 'MAT101');
+    expect(aprobada.approved, isTrue);
+    expect(aprobada.name, 'Matemática I');
+  });
+
+  test('una correlativa que no está en el plan figura como no aprobada', () {
+    final subject = Subject(
+      id: 'custom-1',
+      code: 'CUS101',
+      name: 'Custom',
+      term: '1° Cuatrimestre',
+      status: SubjectStatus.pendiente,
+      degreeLevel: DegreeLevel.pregrado,
+      prerequisites: const ['ZZZ999'],
+    );
+
+    final statuses = evaluatePrerequisites(subject, const []);
+    expect(statuses.single.code, 'ZZZ999');
+    expect(statuses.single.name, isNull);
+    expect(statuses.single.approved, isFalse);
+  });
+
   test('detecta ciclos entre correlativas', () {
     final catalog = createSeedSubjects();
     final cycle = prerequisitesCreateCycle(

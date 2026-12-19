@@ -65,18 +65,34 @@ EnrollmentEvaluation evaluateEnrollment(Subject subject, List<Subject> catalog) 
   );
 }
 
-String prerequisitesLabel(Subject subject, List<Subject> catalog) {
-  if (subject.prerequisites.isEmpty) {
-    return 'Sin correlativas';
-  }
-  final parts = subject.prerequisites.map((code) {
-    final requiredSubject = findSubjectByCode(catalog, code);
-    if (requiredSubject == null) {
-      return code;
-    }
-    return '${requiredSubject.name} (${requiredSubject.code})';
+class PrerequisiteStatus {
+  const PrerequisiteStatus({
+    required this.code,
+    required this.approved,
+    this.name,
   });
-  return 'Correlativas: ${parts.join(', ')}';
+
+  final String code;
+  final bool approved;
+  final String? name;
+}
+
+List<PrerequisiteStatus> evaluatePrerequisites(
+  Subject subject,
+  List<Subject> catalog,
+) {
+  final statuses = <PrerequisiteStatus>[];
+  for (final code in subject.prerequisites) {
+    final requiredSubject = findSubjectByCode(catalog, code);
+    statuses.add(
+      PrerequisiteStatus(
+        code: requiredSubject?.code ?? code,
+        approved: requiredSubject?.status == SubjectStatus.aprobado,
+        name: requiredSubject?.name,
+      ),
+    );
+  }
+  return List.unmodifiable(statuses);
 }
 
 bool prerequisitesCreateCycle({

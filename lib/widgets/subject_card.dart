@@ -7,7 +7,7 @@ class SubjectCard extends StatelessWidget {
     super.key,
     required this.subject,
     required this.evaluation,
-    required this.prerequisitesText,
+    required this.prerequisites,
     required this.editMode,
     this.onCycle,
     this.onEdit,
@@ -17,7 +17,7 @@ class SubjectCard extends StatelessWidget {
 
   final Subject subject;
   final EnrollmentEvaluation evaluation;
-  final String prerequisitesText;
+  final List<PrerequisiteStatus> prerequisites;
   final bool editMode;
   final VoidCallback? onCycle;
   final VoidCallback? onEdit;
@@ -31,7 +31,7 @@ class SubjectCard extends StatelessWidget {
     final card = Card(
       margin: EdgeInsets.zero,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+        padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -66,7 +66,7 @@ class SubjectCard extends StatelessWidget {
                 ),
               ],
             ),
-            const SizedBox(height: 6),
+            const SizedBox(height: 4),
             Text(
               subject.name,
               style: theme.textTheme.titleMedium?.copyWith(
@@ -74,21 +74,16 @@ class SubjectCard extends StatelessWidget {
                 height: 1.2,
               ),
             ),
-            const SizedBox(height: 2),
-            Text(
-              prerequisitesText,
-              style: theme.textTheme.bodySmall?.copyWith(
-                fontSize: 13.5,
-                height: 1.25,
-                color: const Color(0xFF3A4654),
-              ),
-            ),
             if (evaluation.pending) ...[
-              const SizedBox(height: 6),
-              _GateBanner(evaluation: evaluation),
+              const SizedBox(height: 5),
+              _GateBanner(
+                subjectCode: subject.code,
+                evaluation: evaluation,
+                prerequisites: prerequisites,
+              ),
             ],
             if (editMode) ...[
-              const SizedBox(height: 6),
+              const SizedBox(height: 5),
               Wrap(
                 spacing: 6,
                 runSpacing: 4,
@@ -172,9 +167,15 @@ class _CardAction extends StatelessWidget {
 }
 
 class _GateBanner extends StatelessWidget {
-  const _GateBanner({required this.evaluation});
+  const _GateBanner({
+    required this.subjectCode,
+    required this.evaluation,
+    required this.prerequisites,
+  });
 
+  final String subjectCode;
   final EnrollmentEvaluation evaluation;
+  final List<PrerequisiteStatus> prerequisites;
 
   @override
   Widget build(BuildContext context) {
@@ -186,53 +187,107 @@ class _GateBanner extends StatelessWidget {
         ? const Color(0xFFFDECEC)
         : const Color(0xFFE5F6EC);
     final title = blocked ? 'Bloqueada' : 'Habilitada para cursar';
-    final detail = blocked
-        ? 'Falta aprobar: ${evaluation.missingLabel}.'
-        : 'Todas las correlativas están aprobadas.';
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
       decoration: BoxDecoration(
         color: background,
         borderRadius: BorderRadius.circular(8),
         border: Border.all(color: foreground, width: 1.2),
       ),
-      child: Row(
+      child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(
-            blocked ? Icons.lock_outline : Icons.lock_open_outlined,
-            color: foreground,
-            size: 18,
-          ),
-          const SizedBox(width: 6),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
+          Row(
+            children: [
+              Icon(
+                blocked ? Icons.lock_outline : Icons.lock_open_outlined,
+                color: foreground,
+                size: 16,
+              ),
+              const SizedBox(width: 5),
+              Flexible(
+                child: Text(
                   title,
                   style: TextStyle(
                     color: foreground,
                     fontWeight: FontWeight.w800,
-                    fontSize: 13.5,
+                    fontSize: 13,
                     height: 1.2,
                   ),
                 ),
-                Text(
-                  detail,
-                  style: TextStyle(
-                    color: foreground,
-                    fontSize: 13,
-                    height: 1.25,
+              ),
+            ],
+          ),
+          if (prerequisites.isNotEmpty) ...[
+            const SizedBox(height: 4),
+            Wrap(
+              spacing: 4,
+              runSpacing: 4,
+              children: [
+                for (final prerequisite in prerequisites)
+                  _PrerequisiteChip(
+                    key: ValueKey(
+                      'prerequisite-$subjectCode-${prerequisite.code}',
+                    ),
+                    prerequisite: prerequisite,
                   ),
-                ),
               ],
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _PrerequisiteChip extends StatelessWidget {
+  const _PrerequisiteChip({super.key, required this.prerequisite});
+
+  final PrerequisiteStatus prerequisite;
+
+  @override
+  Widget build(BuildContext context) {
+    final approved = prerequisite.approved;
+    final foreground = approved
+        ? const Color(0xFF0B5C33)
+        : const Color(0xFF7A1414);
+    final background = approved
+        ? const Color(0xFFDCF3E5)
+        : const Color(0xFFFBE1E1);
+    final chip = Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      decoration: BoxDecoration(
+        color: background,
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: foreground),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            approved ? Icons.check_circle_outline : Icons.lock_outline,
+            color: foreground,
+            size: 12,
+          ),
+          const SizedBox(width: 3),
+          Text(
+            prerequisite.code,
+            style: TextStyle(
+              color: foreground,
+              fontWeight: FontWeight.w800,
+              fontSize: 11.5,
+              height: 1.2,
             ),
           ),
         ],
       ),
     );
+    final name = prerequisite.name;
+    if (name == null || name.isEmpty) {
+      return chip;
+    }
+    return Tooltip(message: name, child: chip);
   }
 }
 
@@ -252,7 +307,7 @@ class _Badge extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
       decoration: BoxDecoration(
         color: background,
         borderRadius: BorderRadius.circular(999),

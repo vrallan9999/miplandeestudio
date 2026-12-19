@@ -91,27 +91,12 @@ class _PlanBody extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final provider = context.watch<SubjectProvider>();
-    final theme = Theme.of(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         const FilterBar(),
         if (provider.loadError != null || provider.saveError != null)
           _MessageBanner(message: provider.saveError ?? provider.loadError!),
-        if (!provider.editMode)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 0, 12, 4),
-            child: Align(
-              alignment: Alignment.centerLeft,
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 1120),
-                child: Text(
-                  'Tocá o hacé clic en una materia para cambiar su estado: Pendiente, En curso y Aprobado.',
-                  style: theme.textTheme.bodyMedium?.copyWith(fontSize: 14),
-                ),
-              ),
-            ),
-          ),
         if (provider.editMode)
           Padding(
             padding: const EdgeInsets.fromLTRB(12, 0, 12, 4),
@@ -193,7 +178,7 @@ class _SubjectBoard extends StatelessWidget {
                       key: ValueKey('subject-${subject.code}'),
                       subject: subject,
                       evaluation: evaluateEnrollment(subject, catalog),
-                      prerequisitesText: prerequisitesLabel(subject, catalog),
+                      prerequisites: evaluatePrerequisites(subject, catalog),
                       editMode: editMode,
                       onCycle: () => _cycle(context, subject.id),
                       onEdit: () => _edit(context, subject),
