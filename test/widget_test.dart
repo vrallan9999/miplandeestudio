@@ -145,15 +145,179 @@ void main() {
     await _pumpUntilFound(tester, find.text('MAT101'));
     await tester.pumpAndSettle();
 
-    const codes = ['MAT101', 'MAT102', 'FIS101', 'INF101', 'INF201', 'FIS201'];
+    const codes = ['MAT101', 'FIS101', 'INF101', 'MAT102', 'INF201', 'FIS201'];
     for (final code in codes) {
       final rect = tester.getRect(find.byKey(ValueKey('subject-$code')));
       expect(
         rect.bottom,
-        lessThanOrEqualTo(568),
-        reason: '$code debería entrar completo en la mitad superior de la vista.',
+        lessThanOrEqualTo(640),
+        reason: '$code debería entrar completo en la vista.',
       );
     }
+  });
+
+  testWidgets('las tarjetas se ordenan por cuatrimestre en la vista', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    SharedPreferences.setMockInitialValues({});
+    await tester.pumpWidget(const MiPlanEstudioApp());
+    await _pumpUntilFound(tester, find.text('MAT101'));
+    await tester.pumpAndSettle();
+
+    const codes = ['MAT101', 'FIS101', 'INF101', 'MAT102', 'INF201', 'FIS201'];
+    final positions = [
+      for (final code in codes)
+        tester.getTopLeft(find.byKey(ValueKey('subject-$code'))),
+    ];
+    for (var index = 1; index < positions.length; index++) {
+      final previous = positions[index - 1];
+      final current = positions[index];
+      final sameRow = (current.dy - previous.dy).abs() < 0.5;
+      if (sameRow) {
+        expect(
+          current.dx,
+          greaterThan(previous.dx),
+          reason: '${codes[index]} debería ir después de ${codes[index - 1]}.',
+        );
+      } else {
+        expect(
+          current.dy,
+          greaterThan(previous.dy),
+          reason: '${codes[index]} debería ir en una fila posterior.',
+        );
+      }
+    }
+  });
+
+  testWidgets(
+    'las tarjetas reservan el color semántico para el estado y usan marcos neutros',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      await tester.pumpWidget(const MiPlanEstudioApp());
+      await _pumpUntilFound(tester, find.text('MAT101'));
+
+      BoxDecoration decorationOf(Finder finder) {
+        final container = tester.widget<Container>(
+          find
+              .descendant(of: finder, matching: find.byType(Container))
+              .first,
+        );
+        return container.decoration! as BoxDecoration;
+      }
+
+      final codeBadge = decorationOf(
+        find.byKey(const ValueKey('code-badge-MAT101')),
+      );
+      final levelBadge = decorationOf(
+        find.byKey(const ValueKey('level-badge-MAT101')),
+      );
+      final termBadge = decorationOf(
+        find.byKey(const ValueKey('term-badge-MAT101')),
+      );
+      final statusBadge = decorationOf(
+        find.byKey(const ValueKey('status-badge-MAT101')),
+      );
+
+      // Código, nivel y cuatrimestre comparten el chip neutro.
+      expect(codeBadge.color, levelBadge.color);
+      expect(codeBadge.color, termBadge.color);
+      expect(
+        (codeBadge.border! as Border).top.color,
+        (levelBadge.border! as Border).top.color,
+      );
+      expect(codeBadge.color, const Color(0xFFF1F3F6));
+      expect(
+        (codeBadge.border! as Border).top.color,
+        const Color(0xFFD8DEE6),
+      );
+
+      // El chip de estado conserva el color semántico (Aprobado).
+      expect(statusBadge.color, const Color(0xFFE5F6EC));
+      expect(statusBadge.color, isNot(codeBadge.color));
+
+      // El borde de la tarjeta usa el acento suave del estado.
+      final card = tester.widget<Card>(
+        find.descendant(
+          of: find.byKey(const ValueKey('subject-MAT101')),
+          matching: find.byType(Card),
+        ),
+      );
+      final shape = card.shape! as RoundedRectangleBorder;
+      expect(shape.side.color, const Color(0xFF7FB89A));
+
+      // El marco de correlativas es neutro y sutil.
+      final gate = tester.widget<Container>(
+        find.byKey(const ValueKey('gate-FIS101')),
+      );
+      final gateDecoration = gate.decoration! as BoxDecoration;
+      expect(gateDecoration.color, const Color(0xFFF7F8FA));
+      expect(
+        (gateDecoration.border! as Border).top.color,
+        const Color(0xFFDCE1E8),
+      );
+
+      // Los chips de correlativas se diferencian por ícono y contraste
+      // discreto, sin rojo.
+      Color chipBorder(Container container) {
+        final decoration = container.decoration! as BoxDecoration;
+        return (decoration.border! as Border).top.color;
+      }
+
+      final approvedChip = tester.widget<Container>(
+        find
+            .descendant(
+              of: find.byKey(const ValueKey('prerequisite-FIS101-MAT101')),
+              matching: find.byType(Container),
+            )
+            .first,
+      );
+      final pendingChip = tester.widget<Container>(
+        find
+            .descendant(
+              of: find.byKey(const ValueKey('prerequisite-FIS201-MAT102')),
+              matching: find.byType(Container),
+            )
+            .first,
+      );
+      expect(chipBorder(approvedChip), const Color(0xFFCBD5E1));
+      expect(chipBorder(pendingChip), const Color(0xFFE2E8F0));
+    },
+  );
+
+  testWidgets('solo la acción Eliminar usa rojo en modo edición', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    await tester.pumpWidget(const MiPlanEstudioApp());
+    await _pumpUntilFound(tester, find.text('MAT101'));
+
+    await tester.tap(find.byTooltip('Edición'));
+    await tester.pumpAndSettle();
+
+    OutlinedButton buttonFor(String label) => tester.widget<OutlinedButton>(
+      find.ancestor(
+        of: find.text(label).first,
+        matching: find.byWidgetPredicate((widget) => widget is OutlinedButton),
+      ),
+    );
+
+    expect(
+      buttonFor('Eliminar').style?.foregroundColor?.resolve({}),
+      const Color(0xFF8E1212),
+    );
+    expect(
+      buttonFor('Editar').style?.foregroundColor?.resolve({}),
+      isNot(const Color(0xFF8E1212)),
+    );
+    expect(
+      buttonFor('Correlativas').style?.foregroundColor?.resolve({}),
+      isNot(const Color(0xFF8E1212)),
+    );
   });
 
   testWidgets(

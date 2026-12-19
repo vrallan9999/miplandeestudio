@@ -61,6 +61,105 @@ void main() {
     expect(statuses.single.approved, isFalse);
   });
 
+  test('el plan de ejemplo se muestra ordenado por cuatrimestre', () async {
+    final provider = SubjectProvider(MemorySubjectStorage());
+    await provider.load();
+
+    expect(provider.visibleSubjects.map((subject) => subject.code), [
+      'MAT101',
+      'FIS101',
+      'INF101',
+      'MAT102',
+      'INF201',
+      'FIS201',
+    ]);
+    // El orden de origen se conserva en el catálogo y al guardar.
+    expect(provider.subjects.map((subject) => subject.code), [
+      'MAT101',
+      'MAT102',
+      'FIS101',
+      'INF101',
+      'INF201',
+      'FIS201',
+    ]);
+  });
+
+  test(
+    'ordenar por cuatrimestre usa desempate estable y deja sin número al final',
+    () {
+      Subject make(String code, String term) => Subject(
+        id: code,
+        code: code,
+        name: code,
+        term: term,
+        status: SubjectStatus.pendiente,
+        degreeLevel: DegreeLevel.pregrado,
+      );
+      final ordered = sortSubjectsByTerm([
+        make('SIN', 'Taller optativo'),
+        make('C2A', '2° Cuatrimestre'),
+        make('C1A', '1° Cuatrimestre'),
+        make('C10', '10° Cuatrimestre'),
+        make('C1B', '1° Cuatrimestre'),
+        make('C2B', '2° Cuatrimestre'),
+      ]);
+
+      expect(ordered.map((subject) => subject.code), [
+        'C1A',
+        'C1B',
+        'C2A',
+        'C2B',
+        'C10',
+        'SIN',
+      ]);
+    },
+  );
+
+  test(
+    'la importación conserva el orden de origen dentro de cada cuatrimestre',
+    () async {
+      final provider = SubjectProvider(MemorySubjectStorage());
+      await provider.load();
+      provider.importSubjects([
+        Subject(
+          id: 'import-1',
+          code: 'ZZZ201',
+          name: 'Z',
+          term: '2° Cuatrimestre',
+          status: SubjectStatus.pendiente,
+          degreeLevel: DegreeLevel.pregrado,
+        ),
+        Subject(
+          id: 'import-2',
+          code: 'AAA101',
+          name: 'A',
+          term: '1° Cuatrimestre',
+          status: SubjectStatus.pendiente,
+          degreeLevel: DegreeLevel.pregrado,
+        ),
+        Subject(
+          id: 'import-3',
+          code: 'BBB101',
+          name: 'B',
+          term: '1° Cuatrimestre',
+          status: SubjectStatus.pendiente,
+          degreeLevel: DegreeLevel.pregrado,
+        ),
+      ], mode: SubjectImportMode.replace);
+
+      expect(provider.visibleSubjects.map((subject) => subject.code), [
+        'AAA101',
+        'BBB101',
+        'ZZZ201',
+      ]);
+      expect(provider.subjects.map((subject) => subject.code), [
+        'ZZZ201',
+        'AAA101',
+        'BBB101',
+      ]);
+    },
+  );
+
   test('detecta ciclos entre correlativas', () {
     final catalog = createSeedSubjects();
     final cycle = prerequisitesCreateCycle(

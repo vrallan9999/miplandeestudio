@@ -115,6 +115,44 @@ class Subject {
   }
 }
 
+final RegExp _termNumberPattern = RegExp(r'\d+');
+
+int? subjectTermNumber(String term) {
+  final match = _termNumberPattern.firstMatch(term);
+  if (match == null) {
+    return null;
+  }
+  return int.tryParse(match.group(0)!);
+}
+
+/// Ordena por número de cuatrimestre ascendente y deja al final las materias
+/// sin número. El desempate es estable: conserva el índice de origen de la
+/// lista recibida (orden de importación, respaldo o creación manual).
+List<Subject> sortSubjectsByTerm(List<Subject> subjects) {
+  final indexed = [
+    for (var index = 0; index < subjects.length; index++)
+      (origin: index, subject: subjects[index]),
+  ];
+  indexed.sort((a, b) {
+    final aNumber = subjectTermNumber(a.subject.term);
+    final bNumber = subjectTermNumber(b.subject.term);
+    if (aNumber != bNumber) {
+      if (aNumber == null) {
+        return 1;
+      }
+      if (bNumber == null) {
+        return -1;
+      }
+      final byTerm = aNumber.compareTo(bNumber);
+      if (byTerm != 0) {
+        return byTerm;
+      }
+    }
+    return a.origin.compareTo(b.origin);
+  });
+  return [for (final entry in indexed) entry.subject];
+}
+
 List<Subject> createSeedSubjects() {
   return [
     Subject(

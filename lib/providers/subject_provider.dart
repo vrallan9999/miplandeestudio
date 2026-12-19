@@ -65,8 +65,9 @@ class SubjectProvider extends ChangeNotifier {
   String get careerName =>
       _careerName.trim().isEmpty ? defaultCareerName : _careerName.trim();
 
-  List<Subject> get visibleSubjects =>
-      _subjects.where((subject) => filter.matches(subject, _subjects)).toList();
+  List<Subject> get visibleSubjects => sortSubjectsByTerm(
+    _subjects.where((subject) => filter.matches(subject, _subjects)).toList(),
+  );
 
   int countFor(SubjectFilter value) => value.count(_subjects);
 

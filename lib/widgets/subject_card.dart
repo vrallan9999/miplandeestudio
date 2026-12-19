@@ -2,6 +2,23 @@ import 'package:material_ui/material_ui.dart';
 import 'package:miplanestudio/models/prerequisite_rules.dart';
 import 'package:miplanestudio/models/subject.dart';
 
+const _neutralBadgeForeground = Color(0xFF44505E);
+const _neutralBadgeBackground = Color(0xFFF1F3F6);
+const _neutralBadgeBorder = Color(0xFFD8DEE6);
+
+const _gateBackground = Color(0xFFF7F8FA);
+const _gateBorder = Color(0xFFDCE1E8);
+const _gateForeground = Color(0xFF334155);
+
+const _prerequisiteApprovedForeground = Color(0xFF334155);
+const _prerequisiteApprovedBackground = Color(0xFFFFFFFF);
+const _prerequisiteApprovedBorder = Color(0xFFCBD5E1);
+const _prerequisitePendingForeground = Color(0xFF64748B);
+const _prerequisitePendingBackground = Color(0xFFF1F5F9);
+const _prerequisitePendingBorder = Color(0xFFE2E8F0);
+
+const _deleteDangerForeground = Color(0xFF8E1212);
+
 class SubjectCard extends StatelessWidget {
   const SubjectCard({
     super.key,
@@ -30,6 +47,10 @@ class SubjectCard extends StatelessWidget {
     final statusColors = _statusColors(subject.status);
     final card = Card(
       margin: EdgeInsets.zero,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(color: statusColors.border, width: 1.4),
+      ),
       child: Padding(
         padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
         child: Column(
@@ -41,28 +62,32 @@ class SubjectCard extends StatelessWidget {
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 _Badge(
+                  key: ValueKey('code-badge-${subject.code}'),
                   label: subject.code,
-                  foreground: const Color(0xFF071A36),
-                  background: const Color(0xFFE4ECF8),
-                  border: const Color(0xFF0A3D82),
+                  foreground: _neutralBadgeForeground,
+                  background: _neutralBadgeBackground,
+                  border: _neutralBadgeBorder,
                 ),
                 _Badge(
+                  key: ValueKey('status-badge-${subject.code}'),
                   label: subject.status.label,
                   foreground: statusColors.foreground,
                   background: statusColors.background,
                   border: statusColors.foreground,
                 ),
                 _Badge(
+                  key: ValueKey('level-badge-${subject.code}'),
                   label: subject.degreeLevel.label,
-                  foreground: const Color(0xFF102033),
-                  background: const Color(0xFFF4F7FB),
-                  border: const Color(0xFF243246),
+                  foreground: _neutralBadgeForeground,
+                  background: _neutralBadgeBackground,
+                  border: _neutralBadgeBorder,
                 ),
                 _Badge(
+                  key: ValueKey('term-badge-${subject.code}'),
                   label: subject.term,
-                  foreground: const Color(0xFF243246),
-                  background: const Color(0xFFF4F7FB),
-                  border: const Color(0xFF5B6878),
+                  foreground: _neutralBadgeForeground,
+                  background: _neutralBadgeBackground,
+                  border: _neutralBadgeBorder,
                 ),
               ],
             ),
@@ -157,8 +182,8 @@ class _CardAction extends StatelessWidget {
         visualDensity: VisualDensity.compact,
         iconSize: 17,
         textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
-        foregroundColor: danger ? const Color(0xFF8E1212) : null,
-        side: danger ? const BorderSide(color: Color(0xFF8E1212)) : null,
+        foregroundColor: danger ? _deleteDangerForeground : null,
+        side: danger ? const BorderSide(color: _deleteDangerForeground) : null,
       ),
       icon: Icon(icon),
       label: Text(label),
@@ -180,20 +205,15 @@ class _GateBanner extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final blocked = evaluation.blocked;
-    final foreground = blocked
-        ? const Color(0xFF6F1010)
-        : const Color(0xFF085C32);
-    final background = blocked
-        ? const Color(0xFFFDECEC)
-        : const Color(0xFFE5F6EC);
     final title = blocked ? 'Bloqueada' : 'Habilitada para cursar';
     return Container(
+      key: ValueKey('gate-$subjectCode'),
       width: double.infinity,
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
       decoration: BoxDecoration(
-        color: background,
+        color: _gateBackground,
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: foreground, width: 1.2),
+        border: Border.all(color: _gateBorder),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -202,15 +222,15 @@ class _GateBanner extends StatelessWidget {
             children: [
               Icon(
                 blocked ? Icons.lock_outline : Icons.lock_open_outlined,
-                color: foreground,
+                color: _gateForeground,
                 size: 16,
               ),
               const SizedBox(width: 5),
               Flexible(
                 child: Text(
                   title,
-                  style: TextStyle(
-                    color: foreground,
+                  style: const TextStyle(
+                    color: _gateForeground,
                     fontWeight: FontWeight.w800,
                     fontSize: 13,
                     height: 1.2,
@@ -250,17 +270,20 @@ class _PrerequisiteChip extends StatelessWidget {
   Widget build(BuildContext context) {
     final approved = prerequisite.approved;
     final foreground = approved
-        ? const Color(0xFF0B5C33)
-        : const Color(0xFF7A1414);
+        ? _prerequisiteApprovedForeground
+        : _prerequisitePendingForeground;
     final background = approved
-        ? const Color(0xFFDCF3E5)
-        : const Color(0xFFFBE1E1);
+        ? _prerequisiteApprovedBackground
+        : _prerequisitePendingBackground;
+    final border = approved
+        ? _prerequisiteApprovedBorder
+        : _prerequisitePendingBorder;
     final chip = Container(
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
       decoration: BoxDecoration(
         color: background,
         borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: foreground),
+        border: Border.all(color: border),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -293,6 +316,7 @@ class _PrerequisiteChip extends StatelessWidget {
 
 class _Badge extends StatelessWidget {
   const _Badge({
+    super.key,
     required this.label,
     required this.foreground,
     required this.background,
@@ -327,23 +351,31 @@ class _Badge extends StatelessWidget {
 }
 
 class _StatusColors {
-  const _StatusColors({required this.foreground, required this.background});
+  const _StatusColors({
+    required this.foreground,
+    required this.background,
+    required this.border,
+  });
 
   final Color foreground;
   final Color background;
+  final Color border;
 }
 
 _StatusColors _statusColors(SubjectStatus status) => switch (status) {
   SubjectStatus.aprobado => const _StatusColors(
     foreground: Color(0xFF085C32),
     background: Color(0xFFE5F6EC),
+    border: Color(0xFF7FB89A),
   ),
   SubjectStatus.enCurso => const _StatusColors(
     foreground: Color(0xFF0A2F66),
     background: Color(0xFFE4ECF8),
+    border: Color(0xFF8CAAD6),
   ),
   SubjectStatus.pendiente => const _StatusColors(
     foreground: Color(0xFF5C3B00),
     background: Color(0xFFFFF3D6),
+    border: Color(0xFFD9B25F),
   ),
 };
