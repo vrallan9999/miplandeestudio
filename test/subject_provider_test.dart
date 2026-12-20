@@ -102,6 +102,8 @@ void main() {
         make('C10', '10° Cuatrimestre'),
         make('C1B', '1° Cuatrimestre'),
         make('C2B', '2° Cuatrimestre'),
+        make('A2P1', 'Año 2 · Periodo 1'),
+        make('A1P2', 'Año 1 · Periodo 2'),
       ]);
 
       expect(ordered.map((subject) => subject.code), [
@@ -109,7 +111,9 @@ void main() {
         'C1B',
         'C2A',
         'C2B',
+        'A1P2',
         'C10',
+        'A2P1',
         'SIN',
       ]);
     },
@@ -159,6 +163,28 @@ void main() {
       ]);
     },
   );
+
+  test('lee y formatea Año y Periodo manteniendo compatibilidad', () {
+    final legacy = parseSubjectTerm('2° Cuatrimestre');
+    expect(legacy.year, '1');
+    expect(legacy.period, '2');
+
+    final canonical = parseSubjectTerm('Año 2 · Periodo 3');
+    expect(canonical.year, '2');
+    expect(canonical.period, '3');
+    expect(formatSubjectTerm(year: '2', period: '3'), 'Año 2 · Periodo 3');
+
+    final onlyYear = parseSubjectTerm('1° año');
+    expect(onlyYear.year, '1');
+    expect(onlyYear.period, '');
+
+    expect(SubjectStatus.parse('en_curso'), SubjectStatus.enCurso);
+    expect(SubjectStatus.parse('aprobado'), SubjectStatus.aprobado);
+    expect(SubjectStatus.parse('cursando'), SubjectStatus.enCurso);
+    expect(SubjectStatus.parse('promocionado'), SubjectStatus.aprobado);
+    expect(SubjectStatus.enCurso.label, 'Cursando');
+    expect(SubjectStatus.aprobado.label, 'Promocionado');
+  });
 
   test('detecta ciclos entre correlativas', () {
     final catalog = createSeedSubjects();

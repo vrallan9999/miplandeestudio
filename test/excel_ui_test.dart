@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:miplanestudio/main.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -13,13 +14,18 @@ void main() {
     await _pumpUntilFound(tester, find.text('MAT101'));
 
     expect(find.byTooltip('Descargar plantilla Excel'), findsNothing);
+    expect(find.byTooltip('Exportar a Excel'), findsNothing);
     expect(find.byTooltip('Importar desde Excel'), findsNothing);
+    expect(find.byTooltip('Respaldo / Backup'), findsNothing);
+    expect(find.byKey(const ValueKey('backup-menu')), findsNothing);
 
     await tester.tap(find.byTooltip('Edición'));
     await tester.pumpAndSettle();
 
     expect(find.byTooltip('Descargar plantilla Excel'), findsOneWidget);
+    expect(find.byTooltip('Exportar a Excel'), findsOneWidget);
     expect(find.byTooltip('Importar desde Excel'), findsOneWidget);
+    expect(find.byTooltip('Respaldo / Backup'), findsNothing);
   });
 }
 

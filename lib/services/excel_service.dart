@@ -66,23 +66,23 @@ class ExcelService {
       [
         'HIS101',
         'Historia I',
-        '1° Cuatrimestre',
+        'Año 1 · Periodo 1',
         'Pregrado',
-        'Aprobado',
+        'Promocionado',
         '',
       ],
       [
         'HIS102',
         'Historia II',
-        '2° Cuatrimestre',
+        'Año 1 · Periodo 2',
         'Pregrado',
-        'En curso',
+        'Cursando',
         'HIS101',
       ],
       [
         'HIS201',
         'Historia III',
-        '2° Cuatrimestre',
+        'Año 1 · Periodo 2',
         'Licenciatura',
         'Pendiente',
         'HIS101, HIS102',
@@ -103,6 +103,57 @@ class ExcelService {
     sheet.setColumnWidth(2, 20);
     sheet.setColumnWidth(3, 16);
     sheet.setColumnWidth(4, 14);
+    sheet.setColumnWidth(5, 28);
+
+    final bytes = excel.encode();
+    if (bytes == null) {
+      throw StateError('No se pudo generar el archivo Excel.');
+    }
+    return Uint8List.fromList(bytes);
+  }
+
+  /// Genera un .xlsx con el plan de materias actual usando las mismas
+  /// columnas de la plantilla, para poder exportar e importar sin pérdidas.
+  Uint8List buildExportBytes(List<Subject> subjects) {
+    final excel = Excel.createExcel();
+    final defaultSheet = excel.getDefaultSheet();
+    if (defaultSheet != null && defaultSheet != sheetName) {
+      excel.rename(defaultSheet, sheetName);
+    }
+    final sheet = excel[sheetName];
+
+    final headerStyle = CellStyle(bold: true);
+    for (var column = 0; column < columns.length; column++) {
+      final cell = sheet.cell(
+        CellIndex.indexByColumnRow(columnIndex: column, rowIndex: 0),
+      );
+      cell.value = TextCellValue(columns[column]);
+      cell.cellStyle = headerStyle;
+    }
+
+    for (var index = 0; index < subjects.length; index++) {
+      final subject = subjects[index];
+      final values = <String>[
+        subject.code,
+        subject.name,
+        subject.term,
+        subject.degreeLevel.label,
+        subject.status.label,
+        subject.prerequisites.join(', '),
+      ];
+      for (var column = 0; column < columns.length; column++) {
+        final cell = sheet.cell(
+          CellIndex.indexByColumnRow(columnIndex: column, rowIndex: index + 1),
+        );
+        cell.value = TextCellValue(values[column]);
+      }
+    }
+
+    sheet.setColumnWidth(0, 14);
+    sheet.setColumnWidth(1, 32);
+    sheet.setColumnWidth(2, 24);
+    sheet.setColumnWidth(3, 16);
+    sheet.setColumnWidth(4, 16);
     sheet.setColumnWidth(5, 28);
 
     final bytes = excel.encode();
@@ -194,7 +245,7 @@ class ExcelService {
         messages.add(
           statusText.isEmpty
               ? 'El estado está vacío.'
-              : 'Estado inválido "$statusText": usá Pendiente, En curso o Aprobado.',
+              : 'Estado inválido "$statusText": usá Pendiente, Cursando o Promocionado.',
         );
       }
 
@@ -287,8 +338,8 @@ class ExcelService {
     final normalized = _normalize(value).replaceAll('_', '');
     return switch (normalized) {
       'pendiente' => SubjectStatus.pendiente,
-      'encurso' => SubjectStatus.enCurso,
-      'aprobado' => SubjectStatus.aprobado,
+      'encurso' || 'cursando' => SubjectStatus.enCurso,
+      'aprobado' || 'promocionado' => SubjectStatus.aprobado,
       _ => null,
     };
   }

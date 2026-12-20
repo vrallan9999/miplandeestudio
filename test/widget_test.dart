@@ -20,8 +20,8 @@ void main() {
       expect(find.text('Edición'), findsNothing);
       expect(find.text('Todas (6)'), findsOneWidget);
       expect(find.text('Habilitadas (2)'), findsOneWidget);
-      expect(find.text('Aprobadas (2)'), findsOneWidget);
-      expect(find.text('En curso (1)'), findsOneWidget);
+      expect(find.text('Promocionadas (2)'), findsOneWidget);
+      expect(find.text('Cursando (1)'), findsOneWidget);
       expect(find.text('Pendientes (3)'), findsOneWidget);
       expect(find.text('Pregrado (4)'), findsOneWidget);
       expect(find.text('Licenciatura (2)'), findsOneWidget);
@@ -30,7 +30,10 @@ void main() {
       expect(find.textContaining('Tocá o hacé clic'), findsNothing);
       expect(find.text('Sin correlativas'), findsNothing);
       expect(find.textContaining('Correlativas:'), findsNothing);
-      expect(find.text('Todas las correlativas están aprobadas.'), findsNothing);
+      expect(
+        find.text('Todas las correlativas están aprobadas.'),
+        findsNothing,
+      );
       expect(find.textContaining('Falta aprobar'), findsNothing);
       expect(find.text('Eliminar'), findsNothing);
       expect(find.text('Agregar materia'), findsNothing);
@@ -63,7 +66,7 @@ void main() {
     expect(
       find.descendant(
         of: find.byKey(const ValueKey('subject-FIS101')),
-        matching: find.text('En curso'),
+        matching: find.text('Cursando'),
       ),
       findsOneWidget,
     );
@@ -86,7 +89,7 @@ void main() {
 
     expect(find.text('Habilitadas (1)'), findsOneWidget);
     expect(find.text('Pendientes (2)'), findsOneWidget);
-    expect(find.text('En curso (2)'), findsOneWidget);
+    expect(find.text('Cursando (2)'), findsOneWidget);
   });
 
   testWidgets('permite editar y persistir el nombre de la carrera en edición', (
@@ -203,9 +206,7 @@ void main() {
 
       BoxDecoration decorationOf(Finder finder) {
         final container = tester.widget<Container>(
-          find
-              .descendant(of: finder, matching: find.byType(Container))
-              .first,
+          find.descendant(of: finder, matching: find.byType(Container)).first,
         );
         return container.decoration! as BoxDecoration;
       }
@@ -231,12 +232,9 @@ void main() {
         (levelBadge.border! as Border).top.color,
       );
       expect(codeBadge.color, const Color(0xFFF1F3F6));
-      expect(
-        (codeBadge.border! as Border).top.color,
-        const Color(0xFFD8DEE6),
-      );
+      expect((codeBadge.border! as Border).top.color, const Color(0xFFD8DEE6));
 
-      // El chip de estado conserva el color semántico (Aprobado).
+      // El chip de estado conserva el color semántico (Promocionado).
       expect(statusBadge.color, const Color(0xFFE5F6EC));
       expect(statusBadge.color, isNot(codeBadge.color));
 
@@ -328,9 +326,7 @@ void main() {
       await _pumpUntilFound(tester, find.text('FIS101'));
 
       // FIS101 está pendiente y su correlativa MAT101 está aprobada.
-      final aprobada = find.byKey(
-        const ValueKey('prerequisite-FIS101-MAT101'),
-      );
+      final aprobada = find.byKey(const ValueKey('prerequisite-FIS101-MAT101'));
       expect(aprobada, findsOneWidget);
       expect(
         find.descendant(
@@ -349,12 +345,35 @@ void main() {
       );
       expect(find.text('MAT101'), findsWidgets);
       expect(
+        find.descendant(of: aprobada, matching: find.text('Matemática I')),
+        findsOneWidget,
+      );
+      expect(
         find.descendant(of: aprobada, matching: find.text('MAT101')),
+        findsNothing,
+      );
+
+      // Una materia en Cursando conserva el marco con el estado de sus
+      // correlativas.
+      final cursando = find.byKey(const ValueKey('gate-MAT102'));
+      expect(cursando, findsOneWidget);
+      final correlativaCursando = find.byKey(
+        const ValueKey('prerequisite-MAT102-MAT101'),
+      );
+      expect(correlativaCursando, findsOneWidget);
+      expect(
+        find.descendant(
+          of: correlativaCursando,
+          matching: find.text('Matemática I'),
+        ),
         findsOneWidget,
       );
       expect(find.text('Sin correlativas'), findsNothing);
       expect(find.textContaining('Correlativas:'), findsNothing);
-      expect(find.text('Todas las correlativas están aprobadas.'), findsNothing);
+      expect(
+        find.text('Todas las correlativas están aprobadas.'),
+        findsNothing,
+      );
       expect(find.textContaining('Falta aprobar'), findsNothing);
 
       // FIS201 está bloqueada por FIS101 y MAT102, ambas sin aprobar.
@@ -403,6 +422,71 @@ void main() {
       );
     },
   );
+
+  testWidgets('solo el nombre de la carrera y la materia usan negrita', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    await tester.pumpWidget(const MiPlanEstudioApp());
+    await _pumpUntilFound(tester, find.text('MAT101'));
+
+    final appBarTitle = tester.widget<Text>(
+      find.descendant(
+        of: find.byType(AppBar),
+        matching: find.text('Mi Plan de Estudio'),
+      ),
+    );
+    final titleStyle = tester
+        .widget<DefaultTextStyle>(
+          find
+              .ancestor(
+                of: find.byWidget(appBarTitle),
+                matching: find.byType(DefaultTextStyle),
+              )
+              .first,
+        )
+        .style;
+    expect(
+      appBarTitle.style?.fontWeight ?? titleStyle.fontWeight,
+      FontWeight.w700,
+    );
+
+    final subjectTitle = tester.widget<Text>(
+      find.descendant(
+        of: find.byKey(const ValueKey('subject-MAT101')),
+        matching: find.text('Matemática I'),
+      ),
+    );
+    expect(subjectTitle.style?.fontWeight, FontWeight.w700);
+
+    // Chips, botones y demás textos de la tarjeta no usan negrita.
+    const subjectTitles = {'MAT101': 'Matemática I', 'FIS101': 'Física I'};
+    for (final entry in subjectTitles.entries) {
+      final card = find.byKey(ValueKey('subject-${entry.key}'));
+      final texts = tester.widgetList<Text>(
+        find.descendant(of: card, matching: find.byType(Text)),
+      );
+      for (final text in texts) {
+        if (text.data == entry.value) {
+          continue;
+        }
+        final weight = text.style?.fontWeight;
+        expect(
+          weight == null || weight.value < FontWeight.w600.value,
+          isTrue,
+          reason: '${text.data} no debería usar negrita.',
+        );
+      }
+    }
+
+    for (final label in ['Todas (6)', 'Pendiente', 'Promocionado']) {
+      final texts = tester.widgetList<Text>(find.text(label));
+      for (final text in texts) {
+        final weight = text.style?.fontWeight;
+        expect(weight == null || weight.value < FontWeight.w600.value, isTrue);
+      }
+    }
+  });
 
   testWidgets(
     'en pantallas angostas los filtros pasan a otra línea sin desbordar',

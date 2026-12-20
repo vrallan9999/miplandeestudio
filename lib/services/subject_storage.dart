@@ -10,6 +10,7 @@ abstract class SubjectRepository {
 }
 
 class SubjectStorage implements SubjectRepository {
+  // ignore: prefer_initializing_formals
   SubjectStorage({SharedPreferences? preferences}) : _preferences = preferences;
 
   static const storageKey = 'miplanestudio.subjects.v1';
@@ -43,7 +44,9 @@ class SubjectStorage implements SubjectRepository {
   @override
   Future<void> write(List<Subject> subjects) async {
     final store = await _store;
-    final raw = jsonEncode(subjects.map((subject) => subject.toJson()).toList());
+    final raw = jsonEncode(
+      subjects.map((subject) => subject.toJson()).toList(),
+    );
     await store.setString(storageKey, raw);
   }
 }

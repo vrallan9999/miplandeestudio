@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:miplanestudio/models/subject.dart';
 import 'package:miplanestudio/providers/subject_provider.dart';
@@ -26,7 +27,8 @@ class _SubjectEditorDialogState extends State<_SubjectEditorDialog> {
   final _formKey = GlobalKey<FormState>();
   late final TextEditingController _codeController;
   late final TextEditingController _nameController;
-  late final TextEditingController _termController;
+  late final TextEditingController _yearController;
+  late final TextEditingController _periodController;
   late SubjectStatus _status;
   late DegreeLevel _degreeLevel;
 
@@ -36,7 +38,9 @@ class _SubjectEditorDialogState extends State<_SubjectEditorDialog> {
     final subject = widget.subject;
     _codeController = TextEditingController(text: subject?.code ?? '');
     _nameController = TextEditingController(text: subject?.name ?? '');
-    _termController = TextEditingController(text: subject?.term ?? '');
+    final termParts = parseSubjectTerm(subject?.term ?? '');
+    _yearController = TextEditingController(text: termParts.year);
+    _periodController = TextEditingController(text: termParts.period);
     _status = subject?.status ?? SubjectStatus.pendiente;
     _degreeLevel = subject?.degreeLevel ?? DegreeLevel.pregrado;
   }
@@ -45,7 +49,8 @@ class _SubjectEditorDialogState extends State<_SubjectEditorDialog> {
   void dispose() {
     _codeController.dispose();
     _nameController.dispose();
-    _termController.dispose();
+    _yearController.dispose();
+    _periodController.dispose();
     super.dispose();
   }
 
@@ -57,7 +62,10 @@ class _SubjectEditorDialogState extends State<_SubjectEditorDialog> {
       SubjectDraft(
         code: _codeController.text,
         name: _nameController.text,
-        term: _termController.text,
+        term: formatSubjectTerm(
+          year: _yearController.text,
+          period: _periodController.text,
+        ),
         status: _status,
         degreeLevel: _degreeLevel,
       ),
@@ -114,14 +122,34 @@ class _SubjectEditorDialogState extends State<_SubjectEditorDialog> {
             ),
             const SizedBox(height: 12),
             TextFormField(
-              controller: _termController,
+              key: const ValueKey('subject-year-field'),
+              controller: _yearController,
+              keyboardType: TextInputType.number,
+              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
               decoration: const InputDecoration(
-                labelText: 'Cuatrimestre o año',
-                hintText: '1° Cuatrimestre',
+                labelText: 'Año',
+                hintText: '1',
               ),
               validator: (value) {
                 if ((value ?? '').trim().isEmpty) {
-                  return 'Indicá el cuatrimestre o el año.';
+                  return 'Ingresá el año.';
+                }
+                return null;
+              },
+            ),
+            const SizedBox(height: 12),
+            TextFormField(
+              key: const ValueKey('subject-period-field'),
+              controller: _periodController,
+              keyboardType: TextInputType.number,
+              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+              decoration: const InputDecoration(
+                labelText: 'Periodo',
+                hintText: '1',
+              ),
+              validator: (value) {
+                if ((value ?? '').trim().isEmpty) {
+                  return 'Ingresá el periodo.';
                 }
                 return null;
               },
@@ -156,7 +184,7 @@ class _SubjectEditorDialogState extends State<_SubjectEditorDialog> {
             ),
             const SizedBox(height: 12),
             Text(
-              'En curso y Aprobado solo se permiten si las correlativas ya están aprobadas.',
+              'Cursando y Promocionado solo se permiten si las correlativas ya están promocionadas.',
               style: textTheme.bodyMedium,
             ),
           ],

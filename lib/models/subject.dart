@@ -11,8 +11,8 @@ enum SubjectStatus {
 
   String get label => switch (this) {
     SubjectStatus.pendiente => 'Pendiente',
-    SubjectStatus.enCurso => 'En curso',
-    SubjectStatus.aprobado => 'Aprobado',
+    SubjectStatus.enCurso => 'Cursando',
+    SubjectStatus.aprobado => 'Promocionado',
   };
 
   String get storageValue => switch (this) {
@@ -21,11 +21,12 @@ enum SubjectStatus {
     SubjectStatus.aprobado => 'aprobado',
   };
 
-  static SubjectStatus parse(String? value) => switch (value) {
-    'en_curso' => SubjectStatus.enCurso,
-    'aprobado' => SubjectStatus.aprobado,
-    _ => SubjectStatus.pendiente,
-  };
+  static SubjectStatus parse(String? value) =>
+      switch (value?.trim().toLowerCase()) {
+        'en_curso' || 'encurso' || 'cursando' => SubjectStatus.enCurso,
+        'aprobado' || 'promocionado' => SubjectStatus.aprobado,
+        _ => SubjectStatus.pendiente,
+      };
 }
 
 enum DegreeLevel {
@@ -116,8 +117,90 @@ class Subject {
 }
 
 final RegExp _termNumberPattern = RegExp(r'\d+');
+final RegExp _yearAfterPattern = RegExp(
+  r'(\d+)\s*°?\s*a[ñn]o',
+  caseSensitive: false,
+);
+final RegExp _yearBeforePattern = RegExp(
+  r'a[ñn]o\s*(\d+)',
+  caseSensitive: false,
+);
+final RegExp _periodAfterPattern = RegExp(
+  r'(\d+)\s*°?\s*(?:periodo|cuatrimestre)',
+  caseSensitive: false,
+);
+final RegExp _periodBeforePattern = RegExp(
+  r'(?:periodo|cuatrimestre)\s*(\d+)',
+  caseSensitive: false,
+);
+
+/// Ubicación temporal de una materia separada en año y periodo.
+///
+/// El modelo sigue guardando un único `term` de texto para conservar
+/// compatibilidad con los datos existentes.
+class SubjectTermParts {
+  const SubjectTermParts({required this.year, required this.period});
+
+  final String year;
+  final String period;
+}
+
+SubjectTermParts parseSubjectTerm(String term) {
+  final yearMatch =
+      _yearAfterPattern.firstMatch(term) ?? _yearBeforePattern.firstMatch(term);
+  final periodMatch =
+      _periodAfterPattern.firstMatch(term) ??
+      _periodBeforePattern.firstMatch(term);
+
+  final yearNumber = yearMatch?.group(1);
+  final periodNumber = periodMatch?.group(1);
+  final hasPeriodWord = RegExp(
+    r'periodo|cuatrimestre',
+    caseSensitive: false,
+  ).hasMatch(term);
+
+  if (yearNumber != null || periodNumber != null) {
+    // Los términos antiguos "1° Cuatrimestre" no tenían año explícito:
+    // se interpretan como primer año para poder editarlos sin perder datos.
+    final year = yearNumber ?? (hasPeriodWord ? '1' : '');
+    return SubjectTermParts(year: year, period: periodNumber ?? '');
+  }
+
+  final match = _termNumberPattern.firstMatch(term);
+  if (match != null) {
+    return SubjectTermParts(year: match.group(0)!, period: '');
+  }
+  return const SubjectTermParts(year: '', period: '');
+}
+
+String formatSubjectTerm({required String year, required String period}) {
+  final normalizedYear = year.trim();
+  final normalizedPeriod = period.trim();
+  if (normalizedYear.isEmpty && normalizedPeriod.isEmpty) {
+    return '';
+  }
+  if (normalizedYear.isEmpty) {
+    return 'Periodo $normalizedPeriod';
+  }
+  if (normalizedPeriod.isEmpty) {
+    return 'Año $normalizedYear';
+  }
+  return 'Año $normalizedYear · Periodo $normalizedPeriod';
+}
 
 int? subjectTermNumber(String term) {
+  final parts = parseSubjectTerm(term);
+  final year = int.tryParse(parts.year);
+  final period = int.tryParse(parts.period);
+  if (year != null && period != null) {
+    return year * 100 + period;
+  }
+  if (year != null) {
+    return year * 100;
+  }
+  if (period != null) {
+    return period;
+  }
   final match = _termNumberPattern.firstMatch(term);
   if (match == null) {
     return null;
@@ -125,9 +208,9 @@ int? subjectTermNumber(String term) {
   return int.tryParse(match.group(0)!);
 }
 
-/// Ordena por número de cuatrimestre ascendente y deja al final las materias
-/// sin número. El desempate es estable: conserva el índice de origen de la
-/// lista recibida (orden de importación, respaldo o creación manual).
+/// Ordena por año y periodo ascendente y deja al final las materias sin
+/// número. El desempate es estable: conserva el índice de origen de la lista
+/// recibida (orden de importación o creación manual).
 List<Subject> sortSubjectsByTerm(List<Subject> subjects) {
   final indexed = [
     for (var index = 0; index < subjects.length; index++)
@@ -159,7 +242,7 @@ List<Subject> createSeedSubjects() {
       id: 'seed-mat101',
       code: 'MAT101',
       name: 'Matemática I',
-      term: '1° Cuatrimestre',
+      term: 'Año 1 · Periodo 1',
       status: SubjectStatus.aprobado,
       degreeLevel: DegreeLevel.pregrado,
     ),
@@ -167,7 +250,7 @@ List<Subject> createSeedSubjects() {
       id: 'seed-mat102',
       code: 'MAT102',
       name: 'Matemática II',
-      term: '2° Cuatrimestre',
+      term: 'Año 1 · Periodo 2',
       status: SubjectStatus.enCurso,
       degreeLevel: DegreeLevel.pregrado,
       prerequisites: const ['MAT101'],
@@ -176,7 +259,7 @@ List<Subject> createSeedSubjects() {
       id: 'seed-fis101',
       code: 'FIS101',
       name: 'Física I',
-      term: '1° Cuatrimestre',
+      term: 'Año 1 · Periodo 1',
       status: SubjectStatus.pendiente,
       degreeLevel: DegreeLevel.pregrado,
       prerequisites: const ['MAT101'],
@@ -185,7 +268,7 @@ List<Subject> createSeedSubjects() {
       id: 'seed-inf101',
       code: 'INF101',
       name: 'Introducción a la Programación',
-      term: '1° Cuatrimestre',
+      term: 'Año 1 · Periodo 1',
       status: SubjectStatus.aprobado,
       degreeLevel: DegreeLevel.pregrado,
     ),
@@ -193,7 +276,7 @@ List<Subject> createSeedSubjects() {
       id: 'seed-inf201',
       code: 'INF201',
       name: 'Estructuras de Datos',
-      term: '2° Cuatrimestre',
+      term: 'Año 1 · Periodo 2',
       status: SubjectStatus.pendiente,
       degreeLevel: DegreeLevel.licenciatura,
       prerequisites: const ['INF101'],
@@ -202,7 +285,7 @@ List<Subject> createSeedSubjects() {
       id: 'seed-fis201',
       code: 'FIS201',
       name: 'Física II',
-      term: '2° Cuatrimestre',
+      term: 'Año 1 · Periodo 2',
       status: SubjectStatus.pendiente,
       degreeLevel: DegreeLevel.licenciatura,
       prerequisites: const ['FIS101', 'MAT102'],

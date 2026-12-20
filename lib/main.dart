@@ -54,25 +54,27 @@ ThemeData buildAppTheme() {
         .copyWith(
           titleLarge: base.textTheme.titleLarge?.copyWith(
             fontSize: 24,
-            fontWeight: FontWeight.w800,
+            fontWeight: FontWeight.w400,
             height: 1.25,
           ),
           titleMedium: base.textTheme.titleMedium?.copyWith(
             fontSize: 20,
-            fontWeight: FontWeight.w800,
+            fontWeight: FontWeight.w400,
             height: 1.3,
           ),
           bodyLarge: base.textTheme.bodyLarge?.copyWith(
             fontSize: 18,
+            fontWeight: FontWeight.w400,
             height: 1.45,
           ),
           bodyMedium: base.textTheme.bodyMedium?.copyWith(
             fontSize: 16,
+            fontWeight: FontWeight.w400,
             height: 1.45,
           ),
           labelLarge: base.textTheme.labelLarge?.copyWith(
             fontSize: 16,
-            fontWeight: FontWeight.w800,
+            fontWeight: FontWeight.w400,
           ),
         ),
     appBarTheme: AppBarTheme(
@@ -82,7 +84,7 @@ ThemeData buildAppTheme() {
       titleTextStyle: TextStyle(
         color: scheme.onPrimary,
         fontSize: 22,
-        fontWeight: FontWeight.w800,
+        fontWeight: FontWeight.w700,
       ),
     ),
     cardTheme: CardThemeData(
@@ -108,7 +110,7 @@ ThemeData buildAppTheme() {
       fillColor: Colors.white,
       labelStyle: TextStyle(
         color: Color(0xFF101418),
-        fontWeight: FontWeight.w700,
+        fontWeight: FontWeight.w400,
         fontSize: 16,
       ),
       hintStyle: TextStyle(color: Color(0xFF243246)),

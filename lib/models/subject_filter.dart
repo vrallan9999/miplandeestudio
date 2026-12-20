@@ -13,8 +13,8 @@ enum SubjectFilter {
   String get label => switch (this) {
     SubjectFilter.todas => 'Todas',
     SubjectFilter.habilitadas => 'Habilitadas',
-    SubjectFilter.aprobadas => 'Aprobadas',
-    SubjectFilter.enCurso => 'En curso',
+    SubjectFilter.aprobadas => 'Promocionadas',
+    SubjectFilter.enCurso => 'Cursando',
     SubjectFilter.pendientes => 'Pendientes',
     SubjectFilter.pregrado => 'Pregrado',
     SubjectFilter.licenciatura => 'Licenciatura',

@@ -93,7 +93,7 @@ class _PrerequisitesDialogState extends State<_PrerequisitesDialog> {
                       cycleMessage,
                       style: TextStyle(
                         color: scheme.error,
-                        fontWeight: FontWeight.w700,
+                        fontWeight: FontWeight.w500,
                       ),
                     ),
                   ],

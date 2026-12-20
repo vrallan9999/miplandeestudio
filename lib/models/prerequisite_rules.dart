@@ -46,15 +46,16 @@ Subject? findSubjectByCode(List<Subject> catalog, String code) {
   return null;
 }
 
-EnrollmentEvaluation evaluateEnrollment(Subject subject, List<Subject> catalog) {
+EnrollmentEvaluation evaluateEnrollment(
+  Subject subject,
+  List<Subject> catalog,
+) {
   final missing = <MissingPrerequisite>[];
   for (final code in subject.prerequisites) {
     final requiredSubject = findSubjectByCode(catalog, code);
     if (requiredSubject == null ||
         requiredSubject.status != SubjectStatus.aprobado) {
-      missing.add(
-        MissingPrerequisite(code: code, name: requiredSubject?.name),
-      );
+      missing.add(MissingPrerequisite(code: code, name: requiredSubject?.name));
     }
   }
   final pending = subject.status == SubjectStatus.pendiente;

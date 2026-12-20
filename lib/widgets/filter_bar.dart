@@ -36,7 +36,7 @@ class FilterBar extends StatelessWidget {
                     color: provider.filter == filter
                         ? scheme.onPrimary
                         : const Color(0xFF101418),
-                    fontWeight: FontWeight.w800,
+                    fontWeight: FontWeight.w400,
                     fontSize: 14,
                   ),
                   selectedColor: scheme.primary,

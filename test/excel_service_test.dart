@@ -14,11 +14,14 @@ void main() {
     expect(result.errors, isEmpty);
     expect(result.totalRows, 3);
     expect(result.subjects, hasLength(3));
-    expect(
-      result.subjects.map((subject) => subject.code),
-      ['HIS101', 'HIS102', 'HIS201'],
-    );
+    expect(result.subjects.map((subject) => subject.code), [
+      'HIS101',
+      'HIS102',
+      'HIS201',
+    ]);
+    expect(result.subjects[0].status, SubjectStatus.aprobado);
     expect(result.subjects[1].status, SubjectStatus.enCurso);
+    expect(result.subjects[1].term, 'Año 1 · Periodo 2');
     expect(result.subjects[1].prerequisites, ['HIS101']);
     expect(result.subjects[2].degreeLevel, DegreeLevel.licenciatura);
     expect(result.subjects[2].prerequisites, ['HIS101', 'HIS102']);
@@ -36,9 +39,9 @@ void main() {
     final defaultSheet = excel.getDefaultSheet()!;
     excel.rename(defaultSheet, ExcelService.sheetName);
     final sheet = excel[ExcelService.sheetName];
-    sheet.appendRow(
-      [for (final column in ExcelService.columns) TextCellValue(column)],
-    );
+    sheet.appendRow([
+      for (final column in ExcelService.columns) TextCellValue(column),
+    ]);
     sheet.appendRow([
       TextCellValue('MAT101'),
       TextCellValue('Matemática I'),
@@ -60,7 +63,7 @@ void main() {
       TextCellValue(''),
       TextCellValue('2° Cuatrimestre'),
       TextCellValue('Doctorado'),
-      TextCellValue('Cursando'),
+      TextCellValue('Egresado'),
       TextCellValue('MAT101'),
     ]);
 
@@ -76,15 +79,104 @@ void main() {
     expect(result.errors.last.message, contains('Estado inválido'));
   });
 
-  test('reemplazar importa el plan nuevo y revierte estados sin correlativas', () async {
-    final storage = MemorySubjectStorage();
-    final provider = SubjectProvider(storage);
-    await provider.load();
-    await provider.flush();
-    final writesBefore = storage.writes;
+  test('exporta el plan a Excel y se puede volver a importar', () {
+    final service = ExcelService();
+    final subjects = [
+      Subject(
+        id: 'mat101',
+        code: 'MAT101',
+        name: 'Matemática I',
+        term: 'Año 1 · Periodo 1',
+        status: SubjectStatus.aprobado,
+        degreeLevel: DegreeLevel.pregrado,
+      ),
+      Subject(
+        id: 'mat102',
+        code: 'MAT102',
+        name: 'Matemática II',
+        term: 'Año 1 · Periodo 2',
+        status: SubjectStatus.enCurso,
+        degreeLevel: DegreeLevel.licenciatura,
+        prerequisites: const ['MAT101'],
+      ),
+    ];
 
-    final report = provider.importSubjects(
-      [
+    final bytes = service.buildExportBytes(subjects);
+    final result = service.parseBytes(bytes);
+
+    expect(result.errors, isEmpty);
+    expect(result.subjects, hasLength(2));
+    expect(result.subjects[0].code, 'MAT101');
+    expect(result.subjects[0].status, SubjectStatus.aprobado);
+    expect(result.subjects[0].degreeLevel, DegreeLevel.pregrado);
+    expect(result.subjects[1].code, 'MAT102');
+    expect(result.subjects[1].status, SubjectStatus.enCurso);
+    expect(result.subjects[1].degreeLevel, DegreeLevel.licenciatura);
+    expect(result.subjects[1].prerequisites, ['MAT101']);
+  });
+
+  test('acepta estados nuevos y antiguos en Excel', () {
+    final excel = Excel.createExcel();
+    final defaultSheet = excel.getDefaultSheet()!;
+    excel.rename(defaultSheet, ExcelService.sheetName);
+    final sheet = excel[ExcelService.sheetName];
+    sheet.appendRow([
+      for (final column in ExcelService.columns) TextCellValue(column),
+    ]);
+    sheet.appendRow([
+      TextCellValue('OLD101'),
+      TextCellValue('Antigua I'),
+      TextCellValue('1° Cuatrimestre'),
+      TextCellValue('Pregrado'),
+      TextCellValue('En curso'),
+      TextCellValue(''),
+    ]);
+    sheet.appendRow([
+      TextCellValue('OLD102'),
+      TextCellValue('Antigua II'),
+      TextCellValue('2° Cuatrimestre'),
+      TextCellValue('Pregrado'),
+      TextCellValue('Aprobado'),
+      TextCellValue('OLD101'),
+    ]);
+    sheet.appendRow([
+      TextCellValue('NEW101'),
+      TextCellValue('Nueva I'),
+      TextCellValue('Año 1 · Periodo 1'),
+      TextCellValue('Pregrado'),
+      TextCellValue('Cursando'),
+      TextCellValue(''),
+    ]);
+    sheet.appendRow([
+      TextCellValue('NEW102'),
+      TextCellValue('Nueva II'),
+      TextCellValue('Año 1 · Periodo 2'),
+      TextCellValue('Pregrado'),
+      TextCellValue('Promocionado'),
+      TextCellValue('NEW101'),
+    ]);
+
+    final result = ExcelService().parseBytes(excel.encode()!);
+
+    expect(result.errors, isEmpty);
+    expect(result.subjects.map((subject) => subject.status), [
+      SubjectStatus.enCurso,
+      SubjectStatus.aprobado,
+      SubjectStatus.enCurso,
+      SubjectStatus.aprobado,
+    ]);
+  });
+
+  test(
+    'reemplazar importa el plan nuevo y revierte estados sin correlativas',
+    () async {
+      final storage = MemorySubjectStorage();
+      final provider = SubjectProvider(storage);
+      await provider.load();
+      await provider.flush();
+      final writesBefore = storage.writes;
+
+      final report = provider.importSubjects([
         Subject(
           id: 'x1',
           code: 'new101',
@@ -111,31 +203,32 @@ void main() {
           degreeLevel: DegreeLevel.pregrado,
           prerequisites: const ['NEW999'],
         ),
-      ],
-      mode: SubjectImportMode.replace,
-    );
-    await provider.flush();
+      ], mode: SubjectImportMode.replace);
+      await provider.flush();
 
-    expect(report.imported, 3);
-    expect(report.reverted, hasLength(1));
-    expect(report.reverted.single, contains('NEW103'));
-    expect(
-      provider.subjects.map((subject) => subject.code),
-      ['NEW101', 'NEW102', 'NEW103'],
-    );
-    expect(provider.subjects.first.code, 'NEW101');
-    expect(provider.subjects.first.name, 'Materia Nueva I');
-    expect(provider.subjects[1].status, SubjectStatus.aprobado);
-    expect(provider.subjects[2].status, SubjectStatus.pendiente);
-    expect(storage.writes, writesBefore + 1);
-  });
+      expect(report.imported, 3);
+      expect(report.reverted, hasLength(1));
+      expect(report.reverted.single, contains('NEW103'));
+      expect(provider.subjects.map((subject) => subject.code), [
+        'NEW101',
+        'NEW102',
+        'NEW103',
+      ]);
+      expect(provider.subjects.first.code, 'NEW101');
+      expect(provider.subjects.first.name, 'Materia Nueva I');
+      expect(provider.subjects[1].status, SubjectStatus.aprobado);
+      expect(provider.subjects[2].status, SubjectStatus.pendiente);
+      expect(storage.writes, writesBefore + 1);
+    },
+  );
 
-  test('agregar omite códigos existentes y mantiene las materias actuales', () async {
-    final provider = SubjectProvider(MemorySubjectStorage());
-    await provider.load();
+  test(
+    'agregar omite códigos existentes y mantiene las materias actuales',
+    () async {
+      final provider = SubjectProvider(MemorySubjectStorage());
+      await provider.load();
 
-    final report = provider.importSubjects(
-      [
+      final report = provider.importSubjects([
         Subject(
           id: 'dup',
           code: 'mat101',
@@ -161,24 +254,25 @@ void main() {
           degreeLevel: DegreeLevel.pregrado,
           prerequisites: const ['HIS101'],
         ),
-      ],
-      mode: SubjectImportMode.append,
-    );
+      ], mode: SubjectImportMode.append);
 
-    expect(report.imported, 2);
-    expect(report.skippedDuplicates, 1);
-    expect(report.reverted, hasLength(1));
-    expect(report.reverted.single, contains('HIS102'));
-    expect(provider.subjects, hasLength(8));
-    expect(
-      provider.subjects.where((subject) => subject.code == 'MAT101'),
-      hasLength(1),
-    );
-    expect(
-      provider.subjects.firstWhere((subject) => subject.code == 'HIS102').status,
-      SubjectStatus.pendiente,
-    );
-  });
+      expect(report.imported, 2);
+      expect(report.skippedDuplicates, 1);
+      expect(report.reverted, hasLength(1));
+      expect(report.reverted.single, contains('HIS102'));
+      expect(provider.subjects, hasLength(8));
+      expect(
+        provider.subjects.where((subject) => subject.code == 'MAT101'),
+        hasLength(1),
+      );
+      expect(
+        provider.subjects
+            .firstWhere((subject) => subject.code == 'HIS102')
+            .status,
+        SubjectStatus.pendiente,
+      );
+    },
+  );
 }
 
 class MemorySubjectStorage implements SubjectRepository {

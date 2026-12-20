@@ -2,7 +2,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 /// Persistencia local de los datos generales del plan de estudio, como el
 /// nombre de la carrera. Se mantiene separada de las materias para no alterar
-/// el formato del respaldo existente.
+/// el formato de almacenamiento existente.
 abstract class PlanSettingsRepository {
   Future<String?> readCareerName();
 
@@ -11,6 +11,7 @@ abstract class PlanSettingsRepository {
 
 class PlanSettingsStorage implements PlanSettingsRepository {
   PlanSettingsStorage({SharedPreferences? preferences})
+    // ignore: prefer_initializing_formals
     : _preferences = preferences;
 
   static const careerNameKey = 'miplanestudio.careerName.v1';

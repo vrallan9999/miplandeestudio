@@ -96,10 +96,11 @@ class SubjectCard extends StatelessWidget {
               subject.name,
               style: theme.textTheme.titleMedium?.copyWith(
                 fontSize: 17,
+                fontWeight: FontWeight.w700,
                 height: 1.2,
               ),
             ),
-            if (evaluation.pending) ...[
+            if (subject.status != SubjectStatus.aprobado) ...[
               const SizedBox(height: 5),
               _GateBanner(
                 subjectCode: subject.code,
@@ -181,7 +182,7 @@ class _CardAction extends StatelessWidget {
         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
         visualDensity: VisualDensity.compact,
         iconSize: 17,
-        textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+        textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w400),
         foregroundColor: danger ? _deleteDangerForeground : null,
         side: danger ? const BorderSide(color: _deleteDangerForeground) : null,
       ),
@@ -231,7 +232,7 @@ class _GateBanner extends StatelessWidget {
                   title,
                   style: const TextStyle(
                     color: _gateForeground,
-                    fontWeight: FontWeight.w800,
+                    fontWeight: FontWeight.w500,
                     fontSize: 13,
                     height: 1.2,
                   ),
@@ -278,6 +279,10 @@ class _PrerequisiteChip extends StatelessWidget {
     final border = approved
         ? _prerequisiteApprovedBorder
         : _prerequisitePendingBorder;
+    final name = prerequisite.name;
+    final displayLabel = name != null && name.trim().isNotEmpty
+        ? name.trim()
+        : prerequisite.code;
     final chip = Container(
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
       decoration: BoxDecoration(
@@ -294,23 +299,29 @@ class _PrerequisiteChip extends StatelessWidget {
             size: 12,
           ),
           const SizedBox(width: 3),
-          Text(
-            prerequisite.code,
-            style: TextStyle(
-              color: foreground,
-              fontWeight: FontWeight.w800,
-              fontSize: 11.5,
-              height: 1.2,
+          Flexible(
+            child: Text(
+              displayLabel,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: foreground,
+                fontWeight: FontWeight.w400,
+                fontSize: 11.5,
+                height: 1.2,
+              ),
             ),
           ),
         ],
       ),
     );
-    final name = prerequisite.name;
     if (name == null || name.isEmpty) {
       return chip;
     }
-    return Tooltip(message: name, child: chip);
+    return Tooltip(
+      message: '${name.trim()} (${prerequisite.code})',
+      child: chip,
+    );
   }
 }
 
@@ -341,7 +352,7 @@ class _Badge extends StatelessWidget {
         label,
         style: TextStyle(
           color: foreground,
-          fontWeight: FontWeight.w800,
+          fontWeight: FontWeight.w400,
           fontSize: 12.5,
           height: 1.2,
         ),

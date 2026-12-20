@@ -42,6 +42,7 @@ class SubjectImportReport {
 
 class SubjectProvider extends ChangeNotifier {
   SubjectProvider(this._repository, {PlanSettingsRepository? settings})
+    // ignore: prefer_initializing_formals
     : _settings = settings;
 
   static final RegExp codePattern = RegExp(r'^[A-Z0-9][A-Z0-9_-]{1,15}$');
@@ -297,7 +298,7 @@ class SubjectProvider extends ChangeNotifier {
         continue;
       }
       if (term.isEmpty) {
-        skippedInvalid.add('$code: el cuatrimestre está vacío.');
+        skippedInvalid.add('$code: la ubicación temporal está vacía.');
         continue;
       }
       if (codes.contains(code)) {
@@ -382,7 +383,7 @@ class SubjectProvider extends ChangeNotifier {
       return const _PreparedDraft(error: 'Escribí el nombre de la materia.');
     }
     if (term.isEmpty) {
-      return const _PreparedDraft(error: 'Indicá el cuatrimestre o el año.');
+      return const _PreparedDraft(error: 'Indicá el año y el periodo.');
     }
     final duplicate = _subjects.any(
       (subject) => subject.id != ignoreId && subject.code == code,

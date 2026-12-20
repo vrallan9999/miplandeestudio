@@ -110,12 +110,34 @@ void main() {
     expect(tester.takeException(), isNull);
     expect(find.text('Editar materia'), findsOneWidget);
 
+    // Ubicación temporal separada en Año y Periodo, precargada desde el
+    // modelo existente.
+    await tester.enterText(
+      find.byKey(const ValueKey('subject-year-field')),
+      '2x',
+    );
+    await tester.pump();
+    expect(
+      tester
+          .widget<TextFormField>(
+            find.byKey(const ValueKey('subject-year-field')),
+          )
+          .controller!
+          .text,
+      '2',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey('subject-period-field')),
+      '3',
+    );
+    await tester.pump();
+
     // Interactuar con los desplegables no debe romper el layout.
-    await tester.tap(find.text('Aprobado').last);
+    await tester.tap(find.text('Promocionado').last);
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
 
-    await tester.tap(find.text('En curso').last);
+    await tester.tap(find.text('Cursando').last);
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
 
@@ -132,6 +154,80 @@ void main() {
     await tester.tap(find.text('Guardar'));
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('el editor guarda el term a partir de Año y Periodo numéricos', (
+    tester,
+  ) async {
+    final provider = SubjectProvider(_MemoryRepository());
+    SubjectDraft? saved;
+    await tester.pumpWidget(
+      ChangeNotifierProvider<SubjectProvider>.value(
+        value: provider,
+        child: MaterialApp(
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => TextButton(
+                onPressed: () async {
+                  saved = await showSubjectEditorDialog(
+                    context: context,
+                    subject: Subject(
+                      id: 'x',
+                      code: 'OLD101',
+                      name: 'Materia antigua',
+                      term: '2° Cuatrimestre',
+                      status: SubjectStatus.enCurso,
+                      degreeLevel: DegreeLevel.pregrado,
+                    ),
+                  );
+                },
+                child: const Text('abrir editor'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('abrir editor'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Año'), findsOneWidget);
+    expect(find.text('Periodo'), findsOneWidget);
+    expect(find.textContaining('Cuatrimestre'), findsNothing);
+    // Compatibilidad: "2° Cuatrimestre" se precarga como Año 1 y Periodo 2.
+    expect(
+      tester
+          .widget<TextFormField>(
+            find.byKey(const ValueKey('subject-year-field')),
+          )
+          .controller!
+          .text,
+      '1',
+    );
+    expect(
+      tester
+          .widget<TextFormField>(
+            find.byKey(const ValueKey('subject-period-field')),
+          )
+          .controller!
+          .text,
+      '2',
+    );
+
+    await tester.enterText(
+      find.byKey(const ValueKey('subject-year-field')),
+      '3',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey('subject-period-field')),
+      '4',
+    );
+    await tester.tap(find.text('Guardar'));
+    await tester.pumpAndSettle();
+
+    expect(saved, isNotNull);
+    expect(saved!.term, 'Año 3 · Periodo 4');
   });
 }
 
