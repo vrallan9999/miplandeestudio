@@ -34,12 +34,6 @@ class HomeScreen extends StatelessWidget {
               onPressed: () => _downloadTemplate(context),
             ),
             IconButton(
-              key: const ValueKey('excel-export-button'),
-              tooltip: 'Exportar a Excel',
-              icon: const Icon(Icons.table_chart_outlined),
-              onPressed: () => _exportToExcel(context),
-            ),
-            IconButton(
               key: const ValueKey('excel-import-button'),
               tooltip: 'Importar desde Excel',
               icon: const Icon(Icons.upload_file_outlined),
@@ -381,9 +375,12 @@ void _cycle(BuildContext context, String id) {
 }
 
 Future<void> _downloadTemplate(BuildContext context) async {
+  final provider = context.read<SubjectProvider>();
   final service = ExcelService();
   try {
-    final bytes = service.buildTemplateBytes();
+    // La plantilla descargable es el plan actual completo, con las mismas
+    // columnas que usa la importación.
+    final bytes = service.buildExportBytes(provider.subjects);
     final savedUri = await FilePicker.saveFile(
       dialogTitle: 'Guardar plantilla Excel',
       fileName: 'plantilla_materias.xlsx',
@@ -401,31 +398,6 @@ Future<void> _downloadTemplate(BuildContext context) async {
   } catch (_) {
     if (context.mounted) {
       _showMessage(context, 'No se pudo guardar la plantilla Excel.');
-    }
-  }
-}
-
-Future<void> _exportToExcel(BuildContext context) async {
-  final provider = context.read<SubjectProvider>();
-  final service = ExcelService();
-  try {
-    final bytes = service.buildExportBytes(provider.subjects);
-    final savedUri = await FilePicker.saveFile(
-      dialogTitle: 'Guardar plan en Excel',
-      fileName: 'plan_materias.xlsx',
-      mimeType:
-          'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-      bytes: bytes,
-      windowsOptions: const WindowsOptions(saveExtensions: ['xlsx']),
-    );
-    if (savedUri == null || !context.mounted) {
-      return;
-    }
-    ScaffoldMessenger.of(context)
-        .showSnackBar(const SnackBar(content: Text('Plan exportado a Excel.')));
-  } catch (_) {
-    if (context.mounted) {
-      _showMessage(context, 'No se pudo exportar el plan a Excel.');
     }
   }
 }

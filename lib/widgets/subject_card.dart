@@ -18,8 +18,10 @@ const _prerequisitePendingBackground = Color(0xFFF1F5F9);
 const _prerequisitePendingBorder = Color(0xFFE2E8F0);
 
 const _deleteDangerForeground = Color(0xFF8E1212);
+const _lockApprovedForeground = Color(0xFF085C32);
+const _lockPendingForeground = Color(0xFF8E1212);
 
-class SubjectCard extends StatelessWidget {
+class SubjectCard extends StatefulWidget {
   const SubjectCard({
     super.key,
     required this.subject,
@@ -42,9 +44,21 @@ class SubjectCard extends StatelessWidget {
   final VoidCallback? onDelete;
 
   @override
+  State<SubjectCard> createState() => _SubjectCardState();
+}
+
+class _SubjectCardState extends State<SubjectCard> {
+  bool _expanded = false;
+
+  @override
   Widget build(BuildContext context) {
+    final subject = widget.subject;
     final theme = Theme.of(context);
     final statusColors = _statusColors(subject.status);
+    final hasPrerequisites = widget.prerequisites.isNotEmpty;
+    final allApproved =
+        hasPrerequisites &&
+        widget.prerequisites.every((prerequisite) => prerequisite.approved);
     final card = Card(
       margin: EdgeInsets.zero,
       shape: RoundedRectangleBorder(
@@ -92,23 +106,51 @@ class SubjectCard extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 4),
-            Text(
-              subject.name,
-              style: theme.textTheme.titleMedium?.copyWith(
-                fontSize: 17,
-                fontWeight: FontWeight.w700,
-                height: 1.2,
-              ),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                Expanded(
+                  child: Text(
+                    subject.name,
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      fontSize: 17,
+                      fontWeight: FontWeight.w700,
+                      height: 1.2,
+                    ),
+                  ),
+                ),
+                if (hasPrerequisites)
+                  IconButton(
+                    key: ValueKey('prerequisite-toggle-${subject.code}'),
+                    tooltip: _expanded
+                        ? 'Ocultar correlativas'
+                        : 'Mostrar correlativas',
+                    onPressed: () => setState(() => _expanded = !_expanded),
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints.tightFor(
+                      width: 32,
+                      height: 32,
+                    ),
+                    visualDensity: VisualDensity.compact,
+                    iconSize: 18,
+                    icon: Icon(
+                      _expanded ? Icons.lock_open_outlined : Icons.lock_outline,
+                      color: allApproved
+                          ? _lockApprovedForeground
+                          : _lockPendingForeground,
+                    ),
+                  ),
+              ],
             ),
-            if (subject.status != SubjectStatus.aprobado) ...[
+            if (hasPrerequisites && _expanded) ...[
               const SizedBox(height: 5),
               _GateBanner(
                 subjectCode: subject.code,
-                evaluation: evaluation,
-                prerequisites: prerequisites,
+                evaluation: widget.evaluation,
+                prerequisites: widget.prerequisites,
               ),
             ],
-            if (editMode) ...[
+            if (widget.editMode) ...[
               const SizedBox(height: 5),
               Wrap(
                 spacing: 6,
@@ -117,17 +159,17 @@ class SubjectCard extends StatelessWidget {
                   _CardAction(
                     icon: Icons.edit_outlined,
                     label: 'Editar',
-                    onPressed: onEdit,
+                    onPressed: widget.onEdit,
                   ),
                   _CardAction(
                     icon: Icons.account_tree_outlined,
                     label: 'Correlativas',
-                    onPressed: onPrerequisites,
+                    onPressed: widget.onPrerequisites,
                   ),
                   _CardAction(
                     icon: Icons.delete_outline,
                     label: 'Eliminar',
-                    onPressed: onDelete,
+                    onPressed: widget.onDelete,
                     danger: true,
                   ),
                 ],
@@ -138,7 +180,7 @@ class SubjectCard extends StatelessWidget {
       ),
     );
 
-    if (editMode) {
+    if (widget.editMode) {
       return card;
     }
 
@@ -151,7 +193,7 @@ class SubjectCard extends StatelessWidget {
         child: InkWell(
           key: ValueKey('cycle-${subject.code}'),
           borderRadius: BorderRadius.circular(16),
-          onTap: onCycle,
+          onTap: widget.onCycle,
           child: card,
         ),
       ),

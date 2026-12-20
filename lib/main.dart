@@ -5,6 +5,8 @@ import 'package:miplanestudio/services/plan_settings_storage.dart';
 import 'package:miplanestudio/services/subject_storage.dart';
 import 'package:provider/provider.dart';
 
+const appFontFamily = 'Atkinson Hyperlegible';
+
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
   runApp(const MiPlanEstudioApp());
@@ -41,6 +43,7 @@ ThemeData buildAppTheme() {
   final base = ThemeData(
     useMaterial3: true,
     colorScheme: scheme,
+    fontFamily: appFontFamily,
     visualDensity: VisualDensity.standard,
     materialTapTargetSize: MaterialTapTargetSize.padded,
   );
@@ -83,6 +86,7 @@ ThemeData buildAppTheme() {
       centerTitle: false,
       titleTextStyle: TextStyle(
         color: scheme.onPrimary,
+        fontFamily: appFontFamily,
         fontSize: 22,
         fontWeight: FontWeight.w700,
       ),

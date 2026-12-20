@@ -14,17 +14,21 @@ void main() {
     await _pumpUntilFound(tester, find.text('MAT101'));
 
     expect(find.byTooltip('Descargar plantilla Excel'), findsNothing);
-    expect(find.byTooltip('Exportar a Excel'), findsNothing);
     expect(find.byTooltip('Importar desde Excel'), findsNothing);
+    expect(find.byTooltip('Exportar a Excel'), findsNothing);
     expect(find.byTooltip('Respaldo / Backup'), findsNothing);
     expect(find.byKey(const ValueKey('backup-menu')), findsNothing);
 
     await tester.tap(find.byTooltip('Edición'));
     await tester.pumpAndSettle();
 
+    // Solo hay dos botones de Excel: plantilla completa e importar.
     expect(find.byTooltip('Descargar plantilla Excel'), findsOneWidget);
-    expect(find.byTooltip('Exportar a Excel'), findsOneWidget);
     expect(find.byTooltip('Importar desde Excel'), findsOneWidget);
+    expect(find.byTooltip('Exportar a Excel'), findsNothing);
+    expect(find.byKey(const ValueKey('excel-template-button')), findsOneWidget);
+    expect(find.byKey(const ValueKey('excel-import-button')), findsOneWidget);
+    expect(find.byKey(const ValueKey('excel-export-button')), findsNothing);
     expect(find.byTooltip('Respaldo / Backup'), findsNothing);
   });
 }

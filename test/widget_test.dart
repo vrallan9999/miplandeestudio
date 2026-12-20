@@ -25,8 +25,19 @@ void main() {
       expect(find.text('Pendientes (3)'), findsOneWidget);
       expect(find.text('Pregrado (4)'), findsOneWidget);
       expect(find.text('Licenciatura (2)'), findsOneWidget);
-      expect(find.text('Bloqueada'), findsOneWidget);
-      expect(find.text('Habilitada para cursar'), findsWidgets);
+      // El marco y las correlativas quedan ocultos por defecto; solo se
+      // muestra el candado en las materias que tienen correlativas.
+      expect(find.text('Bloqueada'), findsNothing);
+      expect(find.text('Habilitada para cursar'), findsNothing);
+      expect(find.byKey(const ValueKey('gate-FIS101')), findsNothing);
+      expect(
+        find.byKey(const ValueKey('prerequisite-toggle-FIS101')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('prerequisite-toggle-MAT101')),
+        findsNothing,
+      );
       expect(find.textContaining('Tocá o hacé clic'), findsNothing);
       expect(find.text('Sin correlativas'), findsNothing);
       expect(find.textContaining('Correlativas:'), findsNothing);
@@ -248,7 +259,21 @@ void main() {
       final shape = card.shape! as RoundedRectangleBorder;
       expect(shape.side.color, const Color(0xFF7FB89A));
 
-      // El marco de correlativas es neutro y sutil.
+      // El marco de correlativas se despliega desde el candado y es neutro.
+      final toggleFis101 = find.byKey(
+        const ValueKey('prerequisite-toggle-FIS101'),
+      );
+      await tester.ensureVisible(toggleFis101);
+      await tester.pump();
+      await tester.tap(toggleFis101);
+      final toggleFis201 = find.byKey(
+        const ValueKey('prerequisite-toggle-FIS201'),
+      );
+      await tester.ensureVisible(toggleFis201);
+      await tester.pump();
+      await tester.tap(toggleFis201);
+      await tester.pump();
+
       final gate = tester.widget<Container>(
         find.byKey(const ValueKey('gate-FIS101')),
       );
@@ -325,8 +350,41 @@ void main() {
       await tester.pumpWidget(const MiPlanEstudioApp());
       await _pumpUntilFound(tester, find.text('FIS101'));
 
-      // FIS101 está pendiente y su correlativa MAT101 está aprobada.
+      // Las correlativas están ocultas hasta pulsar el candado.
       final aprobada = find.byKey(const ValueKey('prerequisite-FIS101-MAT101'));
+      expect(aprobada, findsNothing);
+
+      Icon lockIcon(String code) => tester.widget<Icon>(
+        find.descendant(
+          of: find.byKey(ValueKey('prerequisite-toggle-$code')),
+          matching: find.byType(Icon),
+        ),
+      );
+
+      // FIS101 tiene su correlativa MAT101 promocionada: candado verde.
+      expect(lockIcon('FIS101').color, const Color(0xFF085C32));
+      // FIS201 tiene correlativas sin promocionar: candado rojo.
+      expect(lockIcon('FIS201').color, const Color(0xFF8E1212));
+
+      // Desplegar FIS101, MAT102 y FIS201 desde sus candados.
+      for (final code in ['FIS101', 'MAT102', 'FIS201']) {
+        final toggle = find.byKey(ValueKey('prerequisite-toggle-$code'));
+        await tester.ensureVisible(toggle);
+        await tester.pump();
+        await tester.tap(toggle);
+        await tester.pump();
+      }
+
+      // Pulsar el candado no debe cambiar el estado de la materia.
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('subject-FIS101')),
+          matching: find.text('Pendiente'),
+        ),
+        findsOneWidget,
+      );
+
+      // FIS101 está pendiente y su correlativa MAT101 está aprobada.
       expect(aprobada, findsOneWidget);
       expect(
         find.descendant(
@@ -392,13 +450,16 @@ void main() {
         );
       }
 
-      // Al cambiar el estado, los chips se actualizan en tiempo real.
+      // Al cambiar el estado, los chips y el candado se actualizan en tiempo
+      // real.
       final cycleMat101 = find.byKey(const ValueKey('cycle-MAT101'));
       await tester.ensureVisible(cycleMat101);
       await tester.pump();
       await tester.tap(cycleMat101);
       await tester.pump();
 
+      expect(lockIcon('FIS101').color, const Color(0xFF8E1212));
+      expect(lockIcon('MAT102').color, const Color(0xFF8E1212));
       expect(
         find.descendant(
           of: aprobada,
@@ -458,6 +519,20 @@ void main() {
       ),
     );
     expect(subjectTitle.style?.fontWeight, FontWeight.w700);
+
+    final materialApp = tester.widget<MaterialApp>(find.byType(MaterialApp));
+    expect(
+      materialApp.theme?.textTheme.bodyMedium?.fontFamily,
+      'Atkinson Hyperlegible',
+    );
+    expect(
+      materialApp.theme?.textTheme.titleMedium?.fontFamily,
+      'Atkinson Hyperlegible',
+    );
+    expect(
+      materialApp.theme?.appBarTheme.titleTextStyle?.fontFamily,
+      'Atkinson Hyperlegible',
+    );
 
     // Chips, botones y demás textos de la tarjeta no usan negrita.
     const subjectTitles = {'MAT101': 'Matemática I', 'FIS101': 'Física I'};
