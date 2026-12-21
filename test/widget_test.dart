@@ -361,10 +361,23 @@ void main() {
         ),
       );
 
-      // FIS101 tiene su correlativa MAT101 promocionada: candado verde.
+      // FIS101 tiene su correlativa MAT101 promocionada: candado abierto verde.
+      expect(lockIcon('FIS101').icon, Icons.lock_open);
       expect(lockIcon('FIS101').color, const Color(0xFF085C32));
-      // FIS201 tiene correlativas sin promocionar: candado rojo.
+      // MAT102 también tiene todas sus correlativas promocionadas.
+      expect(lockIcon('MAT102').icon, Icons.lock_open);
+      expect(lockIcon('MAT102').color, const Color(0xFF085C32));
+      // FIS201 tiene correlativas sin promocionar: candado cerrado rojo.
+      expect(lockIcon('FIS201').icon, Icons.lock_outline);
       expect(lockIcon('FIS201').color, const Color(0xFF8E1212));
+      final fis101LockBefore = (
+        icon: lockIcon('FIS101').icon,
+        color: lockIcon('FIS101').color,
+      );
+      final fis201LockBefore = (
+        icon: lockIcon('FIS201').icon,
+        color: lockIcon('FIS201').color,
+      );
 
       // Desplegar FIS101, MAT102 y FIS201 desde sus candados.
       for (final code in ['FIS101', 'MAT102', 'FIS201']) {
@@ -375,6 +388,15 @@ void main() {
         await tester.pump();
       }
 
+      // Expandir u ocultar no cambia el ícono ni el color del candado: solo
+      // depende del estado real de las correlativas.
+      expect(lockIcon('FIS101').icon, fis101LockBefore.icon);
+      expect(lockIcon('FIS101').color, fis101LockBefore.color);
+      expect(lockIcon('FIS201').icon, fis201LockBefore.icon);
+      expect(lockIcon('FIS201').color, fis201LockBefore.color);
+      expect(lockIcon('MAT102').icon, Icons.lock_open);
+      expect(lockIcon('MAT102').color, const Color(0xFF085C32));
+
       // Pulsar el candado no debe cambiar el estado de la materia.
       expect(
         find.descendant(
@@ -382,6 +404,17 @@ void main() {
           matching: find.text('Pendiente'),
         ),
         findsOneWidget,
+      );
+
+      // El panel desplegado no repite el encabezado ni su candado.
+      expect(find.text('Bloqueada'), findsNothing);
+      expect(find.text('Habilitada para cursar'), findsNothing);
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('gate-FIS101')),
+          matching: find.byIcon(Icons.lock_outline),
+        ),
+        findsNothing,
       );
 
       // FIS101 está pendiente y su correlativa MAT101 está aprobada.
@@ -459,7 +492,9 @@ void main() {
       await tester.pump();
 
       expect(lockIcon('FIS101').color, const Color(0xFF8E1212));
+      expect(lockIcon('FIS101').icon, Icons.lock_outline);
       expect(lockIcon('MAT102').color, const Color(0xFF8E1212));
+      expect(lockIcon('MAT102').icon, Icons.lock_outline);
       expect(
         find.descendant(
           of: aprobada,
@@ -474,12 +509,35 @@ void main() {
         ),
         findsOneWidget,
       );
+      expect(find.text('Bloqueada'), findsNothing);
+      expect(find.text('Habilitada para cursar'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'las tarjetas colapsadas tienen altura uniforme y el candado es circular',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      await tester.pumpWidget(const MiPlanEstudioApp());
+      await _pumpUntilFound(tester, find.text('MAT101'));
+      await tester.pumpAndSettle();
+
+      final withoutLock = tester.getSize(
+        find.byKey(const ValueKey('subject-MAT101')),
+      );
+      final withLock = tester.getSize(
+        find.byKey(const ValueKey('subject-FIS101')),
+      );
+      expect(withLock.height, withoutLock.height);
+
+      final toggle = tester.widget<IconButton>(
+        find.byKey(const ValueKey('prerequisite-toggle-FIS101')),
+      );
+      expect(toggle.iconSize, 20);
+      expect(toggle.style?.shape?.resolve({}), isA<CircleBorder>());
       expect(
-        find.descendant(
-          of: find.byKey(const ValueKey('subject-FIS101')),
-          matching: find.text('Bloqueada'),
-        ),
-        findsOneWidget,
+        toggle.constraints,
+        const BoxConstraints.tightFor(width: 28, height: 28),
       );
     },
   );

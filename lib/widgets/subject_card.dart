@@ -8,7 +8,8 @@ const _neutralBadgeBorder = Color(0xFFD8DEE6);
 
 const _gateBackground = Color(0xFFF7F8FA);
 const _gateBorder = Color(0xFFDCE1E8);
-const _gateForeground = Color(0xFF334155);
+const _lockButtonBackground = Color(0xFFFFFFFF);
+const _lockButtonBorder = Color(0xFFD8DEE6);
 
 const _prerequisiteApprovedForeground = Color(0xFF334155);
 const _prerequisiteApprovedBackground = Color(0xFFFFFFFF);
@@ -106,47 +107,63 @@ class _SubjectCardState extends State<SubjectCard> {
               ],
             ),
             const SizedBox(height: 4),
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.center,
-              children: [
-                Expanded(
-                  child: Text(
-                    subject.name,
-                    style: theme.textTheme.titleMedium?.copyWith(
-                      fontSize: 17,
-                      fontWeight: FontWeight.w700,
-                      height: 1.2,
+            // Altura fija para que las tarjetas colapsadas midan lo mismo con
+            // o sin el botón de correlativas.
+            ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 28),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  Expanded(
+                    child: Text(
+                      subject.name,
+                      style: theme.textTheme.titleMedium?.copyWith(
+                        fontSize: 17,
+                        fontWeight: FontWeight.w700,
+                        height: 1.2,
+                      ),
                     ),
                   ),
-                ),
-                if (hasPrerequisites)
-                  IconButton(
-                    key: ValueKey('prerequisite-toggle-${subject.code}'),
-                    tooltip: _expanded
-                        ? 'Ocultar correlativas'
-                        : 'Mostrar correlativas',
-                    onPressed: () => setState(() => _expanded = !_expanded),
-                    padding: EdgeInsets.zero,
-                    constraints: const BoxConstraints.tightFor(
-                      width: 32,
-                      height: 32,
+                  if (hasPrerequisites)
+                    IconButton(
+                      key: ValueKey('prerequisite-toggle-${subject.code}'),
+                      tooltip: _expanded
+                          ? 'Ocultar correlativas'
+                          : 'Mostrar correlativas',
+                      onPressed: () => setState(() => _expanded = !_expanded),
+                      style: IconButton.styleFrom(
+                        backgroundColor: _lockButtonBackground,
+                        foregroundColor: allApproved
+                            ? _lockApprovedForeground
+                            : _lockPendingForeground,
+                        side: const BorderSide(color: _lockButtonBorder),
+                        shape: const CircleBorder(),
+                        padding: EdgeInsets.zero,
+                        minimumSize: const Size(28, 28),
+                        maximumSize: const Size(28, 28),
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        visualDensity: VisualDensity.compact,
+                      ),
+                      padding: EdgeInsets.zero,
+                      constraints: const BoxConstraints.tightFor(
+                        width: 28,
+                        height: 28,
+                      ),
+                      iconSize: 20,
+                      icon: Icon(
+                        allApproved ? Icons.lock_open : Icons.lock_outline,
+                        color: allApproved
+                            ? _lockApprovedForeground
+                            : _lockPendingForeground,
+                      ),
                     ),
-                    visualDensity: VisualDensity.compact,
-                    iconSize: 18,
-                    icon: Icon(
-                      _expanded ? Icons.lock_open_outlined : Icons.lock_outline,
-                      color: allApproved
-                          ? _lockApprovedForeground
-                          : _lockPendingForeground,
-                    ),
-                  ),
-              ],
+                ],
+              ),
             ),
             if (hasPrerequisites && _expanded) ...[
               const SizedBox(height: 5),
               _GateBanner(
                 subjectCode: subject.code,
-                evaluation: widget.evaluation,
                 prerequisites: widget.prerequisites,
               ),
             ],
@@ -235,69 +252,31 @@ class _CardAction extends StatelessWidget {
 }
 
 class _GateBanner extends StatelessWidget {
-  const _GateBanner({
-    required this.subjectCode,
-    required this.evaluation,
-    required this.prerequisites,
-  });
+  const _GateBanner({required this.subjectCode, required this.prerequisites});
 
   final String subjectCode;
-  final EnrollmentEvaluation evaluation;
   final List<PrerequisiteStatus> prerequisites;
 
   @override
   Widget build(BuildContext context) {
-    final blocked = evaluation.blocked;
-    final title = blocked ? 'Bloqueada' : 'Habilitada para cursar';
     return Container(
       key: ValueKey('gate-$subjectCode'),
       width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
       decoration: BoxDecoration(
         color: _gateBackground,
         borderRadius: BorderRadius.circular(8),
         border: Border.all(color: _gateBorder),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+      child: Wrap(
+        spacing: 4,
+        runSpacing: 4,
         children: [
-          Row(
-            children: [
-              Icon(
-                blocked ? Icons.lock_outline : Icons.lock_open_outlined,
-                color: _gateForeground,
-                size: 16,
-              ),
-              const SizedBox(width: 5),
-              Flexible(
-                child: Text(
-                  title,
-                  style: const TextStyle(
-                    color: _gateForeground,
-                    fontWeight: FontWeight.w500,
-                    fontSize: 13,
-                    height: 1.2,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          if (prerequisites.isNotEmpty) ...[
-            const SizedBox(height: 4),
-            Wrap(
-              spacing: 4,
-              runSpacing: 4,
-              children: [
-                for (final prerequisite in prerequisites)
-                  _PrerequisiteChip(
-                    key: ValueKey(
-                      'prerequisite-$subjectCode-${prerequisite.code}',
-                    ),
-                    prerequisite: prerequisite,
-                  ),
-              ],
+          for (final prerequisite in prerequisites)
+            _PrerequisiteChip(
+              key: ValueKey('prerequisite-$subjectCode-${prerequisite.code}'),
+              prerequisite: prerequisite,
             ),
-          ],
         ],
       ),
     );

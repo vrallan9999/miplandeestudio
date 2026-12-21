@@ -29,13 +29,13 @@ class HomeScreen extends StatelessWidget {
           if (provider.editMode) ...[
             IconButton(
               key: const ValueKey('excel-template-button'),
-              tooltip: 'Descargar plantilla Excel',
+              tooltip: 'Exportar Plan',
               icon: const Icon(Icons.download_outlined),
               onPressed: () => _downloadTemplate(context),
             ),
             IconButton(
               key: const ValueKey('excel-import-button'),
-              tooltip: 'Importar desde Excel',
+              tooltip: 'Importar Plan',
               icon: const Icon(Icons.upload_file_outlined),
               onPressed: () => _importFromExcel(context),
             ),

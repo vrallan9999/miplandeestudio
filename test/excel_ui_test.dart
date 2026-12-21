@@ -13,19 +13,21 @@ void main() {
     await tester.pumpWidget(const MiPlanEstudioApp());
     await _pumpUntilFound(tester, find.text('MAT101'));
 
+    expect(find.byTooltip('Exportar Plan'), findsNothing);
+    expect(find.byTooltip('Importar Plan'), findsNothing);
     expect(find.byTooltip('Descargar plantilla Excel'), findsNothing);
     expect(find.byTooltip('Importar desde Excel'), findsNothing);
-    expect(find.byTooltip('Exportar a Excel'), findsNothing);
     expect(find.byTooltip('Respaldo / Backup'), findsNothing);
     expect(find.byKey(const ValueKey('backup-menu')), findsNothing);
 
     await tester.tap(find.byTooltip('Edición'));
     await tester.pumpAndSettle();
 
-    // Solo hay dos botones de Excel: plantilla completa e importar.
-    expect(find.byTooltip('Descargar plantilla Excel'), findsOneWidget);
-    expect(find.byTooltip('Importar desde Excel'), findsOneWidget);
-    expect(find.byTooltip('Exportar a Excel'), findsNothing);
+    // Solo hay dos botones de Excel: exportar el plan e importarlo.
+    expect(find.byTooltip('Exportar Plan'), findsOneWidget);
+    expect(find.byTooltip('Importar Plan'), findsOneWidget);
+    expect(find.byTooltip('Descargar plantilla Excel'), findsNothing);
+    expect(find.byTooltip('Importar desde Excel'), findsNothing);
     expect(find.byKey(const ValueKey('excel-template-button')), findsOneWidget);
     expect(find.byKey(const ValueKey('excel-import-button')), findsOneWidget);
     expect(find.byKey(const ValueKey('excel-export-button')), findsNothing);
