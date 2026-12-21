@@ -259,7 +259,8 @@ void main() {
       final shape = card.shape! as RoundedRectangleBorder;
       expect(shape.side.color, const Color(0xFF7FB89A));
 
-      // El marco de correlativas se despliega desde el candado y es neutro.
+      // Las correlativas se despliegan directamente desde el candado, sin
+      // marco ni fondo que las rodee.
       final toggleFis101 = find.byKey(
         const ValueKey('prerequisite-toggle-FIS101'),
       );
@@ -274,14 +275,12 @@ void main() {
       await tester.tap(toggleFis201);
       await tester.pump();
 
-      final gate = tester.widget<Container>(
-        find.byKey(const ValueKey('gate-FIS101')),
-      );
-      final gateDecoration = gate.decoration! as BoxDecoration;
-      expect(gateDecoration.color, const Color(0xFFF7F8FA));
+      final gateFinder = find.byKey(const ValueKey('gate-FIS101'));
+      expect(gateFinder, findsOneWidget);
+      expect(tester.widget(gateFinder), isA<Wrap>());
       expect(
-        (gateDecoration.border! as Border).top.color,
-        const Color(0xFFDCE1E8),
+        find.byKey(const ValueKey('prerequisite-FIS101-MAT101')),
+        findsOneWidget,
       );
 
       // Los chips de correlativas se diferencian por ícono y contraste
@@ -444,7 +443,7 @@ void main() {
         findsNothing,
       );
 
-      // Una materia en Cursando conserva el marco con el estado de sus
+      // Una materia en Cursando despliega directamente sus chips de
       // correlativas.
       final cursando = find.byKey(const ValueKey('gate-MAT102'));
       expect(cursando, findsOneWidget);
@@ -533,12 +532,30 @@ void main() {
       final toggle = tester.widget<IconButton>(
         find.byKey(const ValueKey('prerequisite-toggle-FIS101')),
       );
-      expect(toggle.iconSize, 20);
+      expect(toggle.iconSize, 26);
       expect(toggle.style?.shape?.resolve({}), isA<CircleBorder>());
       expect(
         toggle.constraints,
-        const BoxConstraints.tightFor(width: 28, height: 28),
+        const BoxConstraints.tightFor(width: 48, height: 48),
       );
+
+      // El candado queda centrado verticalmente respecto del bloque de las
+      // dos filas superiores (chips + título).
+      final toggleRect = tester.getRect(
+        find.byKey(const ValueKey('prerequisite-toggle-FIS101')),
+      );
+      final badgeRect = tester.getRect(
+        find.byKey(const ValueKey('code-badge-FIS101')),
+      );
+      final titleRect = tester.getRect(
+        find.descendant(
+          of: find.byKey(const ValueKey('subject-FIS101')),
+          matching: find.text('Física I'),
+        ),
+      );
+      final blockCenterY = (badgeRect.top + titleRect.bottom) / 2;
+      expect(toggleRect.center.dy, moreOrLessEquals(blockCenterY, epsilon: 3));
+      expect(toggleRect.height, moreOrLessEquals(48, epsilon: 0.1));
     },
   );
 

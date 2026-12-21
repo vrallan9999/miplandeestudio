@@ -6,8 +6,6 @@ const _neutralBadgeForeground = Color(0xFF44505E);
 const _neutralBadgeBackground = Color(0xFFF1F3F6);
 const _neutralBadgeBorder = Color(0xFFD8DEE6);
 
-const _gateBackground = Color(0xFFF7F8FA);
-const _gateBorder = Color(0xFFDCE1E8);
 const _lockButtonBackground = Color(0xFFFFFFFF);
 const _lockButtonBorder = Color(0xFFD8DEE6);
 
@@ -71,61 +69,72 @@ class _SubjectCardState extends State<SubjectCard> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Wrap(
-              spacing: 6,
-              runSpacing: 4,
-              crossAxisAlignment: WrapCrossAlignment.center,
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
               children: [
-                _Badge(
-                  key: ValueKey('code-badge-${subject.code}'),
-                  label: subject.code,
-                  foreground: _neutralBadgeForeground,
-                  background: _neutralBadgeBackground,
-                  border: _neutralBadgeBorder,
-                ),
-                _Badge(
-                  key: ValueKey('status-badge-${subject.code}'),
-                  label: subject.status.label,
-                  foreground: statusColors.foreground,
-                  background: statusColors.background,
-                  border: statusColors.foreground,
-                ),
-                _Badge(
-                  key: ValueKey('level-badge-${subject.code}'),
-                  label: subject.degreeLevel.label,
-                  foreground: _neutralBadgeForeground,
-                  background: _neutralBadgeBackground,
-                  border: _neutralBadgeBorder,
-                ),
-                _Badge(
-                  key: ValueKey('term-badge-${subject.code}'),
-                  label: subject.term,
-                  foreground: _neutralBadgeForeground,
-                  background: _neutralBadgeBackground,
-                  border: _neutralBadgeBorder,
-                ),
-              ],
-            ),
-            const SizedBox(height: 4),
-            // Altura fija para que las tarjetas colapsadas midan lo mismo con
-            // o sin el botón de correlativas.
-            ConstrainedBox(
-              constraints: const BoxConstraints(minHeight: 28),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.center,
-                children: [
-                  Expanded(
-                    child: Text(
-                      subject.name,
-                      style: theme.textTheme.titleMedium?.copyWith(
-                        fontSize: 17,
-                        fontWeight: FontWeight.w700,
-                        height: 1.2,
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 4,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          _Badge(
+                            key: ValueKey('code-badge-${subject.code}'),
+                            label: subject.code,
+                            foreground: _neutralBadgeForeground,
+                            background: _neutralBadgeBackground,
+                            border: _neutralBadgeBorder,
+                          ),
+                          _Badge(
+                            key: ValueKey('status-badge-${subject.code}'),
+                            label: subject.status.label,
+                            foreground: statusColors.foreground,
+                            background: statusColors.background,
+                            border: statusColors.foreground,
+                          ),
+                          _Badge(
+                            key: ValueKey('level-badge-${subject.code}'),
+                            label: subject.degreeLevel.label,
+                            foreground: _neutralBadgeForeground,
+                            background: _neutralBadgeBackground,
+                            border: _neutralBadgeBorder,
+                          ),
+                          _Badge(
+                            key: ValueKey('term-badge-${subject.code}'),
+                            label: subject.term,
+                            foreground: _neutralBadgeForeground,
+                            background: _neutralBadgeBackground,
+                            border: _neutralBadgeBorder,
+                          ),
+                        ],
                       ),
-                    ),
+                      const SizedBox(height: 4),
+                      // Altura fija para que las tarjetas colapsadas midan lo
+                      // mismo con o sin el botón de correlativas.
+                      ConstrainedBox(
+                        constraints: const BoxConstraints(minHeight: 28),
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          child: Text(
+                            subject.name,
+                            style: theme.textTheme.titleMedium?.copyWith(
+                              fontSize: 17,
+                              fontWeight: FontWeight.w700,
+                              height: 1.2,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
-                  if (hasPrerequisites)
-                    IconButton(
+                ),
+                if (hasPrerequisites)
+                  Padding(
+                    padding: const EdgeInsets.only(left: 6),
+                    child: IconButton(
                       key: ValueKey('prerequisite-toggle-${subject.code}'),
                       tooltip: _expanded
                           ? 'Ocultar correlativas'
@@ -139,17 +148,18 @@ class _SubjectCardState extends State<SubjectCard> {
                         side: const BorderSide(color: _lockButtonBorder),
                         shape: const CircleBorder(),
                         padding: EdgeInsets.zero,
-                        minimumSize: const Size(28, 28),
-                        maximumSize: const Size(28, 28),
+                        minimumSize: const Size(48, 48),
+                        maximumSize: const Size(48, 48),
+                        fixedSize: const Size(48, 48),
                         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                        visualDensity: VisualDensity.compact,
+                        visualDensity: VisualDensity.standard,
                       ),
                       padding: EdgeInsets.zero,
                       constraints: const BoxConstraints.tightFor(
-                        width: 28,
-                        height: 28,
+                        width: 48,
+                        height: 48,
                       ),
-                      iconSize: 20,
+                      iconSize: 26,
                       icon: Icon(
                         allApproved ? Icons.lock_open : Icons.lock_outline,
                         color: allApproved
@@ -157,12 +167,16 @@ class _SubjectCardState extends State<SubjectCard> {
                             : _lockPendingForeground,
                       ),
                     ),
-                ],
-              ),
+                  )
+                else
+                  // Reserva el mismo ancho que ocupa el candado para que
+                  // todas las tarjetas colapsadas midan lo mismo.
+                  const SizedBox(width: 54),
+              ],
             ),
             if (hasPrerequisites && _expanded) ...[
               const SizedBox(height: 5),
-              _GateBanner(
+              _PrerequisiteChips(
                 subjectCode: subject.code,
                 prerequisites: widget.prerequisites,
               ),
@@ -251,34 +265,28 @@ class _CardAction extends StatelessWidget {
   }
 }
 
-class _GateBanner extends StatelessWidget {
-  const _GateBanner({required this.subjectCode, required this.prerequisites});
+class _PrerequisiteChips extends StatelessWidget {
+  const _PrerequisiteChips({
+    required this.subjectCode,
+    required this.prerequisites,
+  });
 
   final String subjectCode;
   final List<PrerequisiteStatus> prerequisites;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
+    return Wrap(
       key: ValueKey('gate-$subjectCode'),
-      width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-      decoration: BoxDecoration(
-        color: _gateBackground,
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: _gateBorder),
-      ),
-      child: Wrap(
-        spacing: 4,
-        runSpacing: 4,
-        children: [
-          for (final prerequisite in prerequisites)
-            _PrerequisiteChip(
-              key: ValueKey('prerequisite-$subjectCode-${prerequisite.code}'),
-              prerequisite: prerequisite,
-            ),
-        ],
-      ),
+      spacing: 4,
+      runSpacing: 4,
+      children: [
+        for (final prerequisite in prerequisites)
+          _PrerequisiteChip(
+            key: ValueKey('prerequisite-$subjectCode-${prerequisite.code}'),
+            prerequisite: prerequisite,
+          ),
+      ],
     );
   }
 }
