@@ -132,10 +132,16 @@ class _SubjectBoard extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, constraints) {
         const spacing = 12.0;
+        // En Android el primer frame puede llegar con ancho 0 antes de que la
+        // ventana publique sus métricas. Evitamos calcular anchos negativos.
+        final availableWidth = constraints.maxWidth - 24;
+        if (availableWidth <= 0) {
+          return const SizedBox.shrink();
+        }
         final wide = constraints.maxWidth >= 900;
         final contentWidth = wide
-            ? (constraints.maxWidth - 24).clamp(0, 1120).toDouble()
-            : constraints.maxWidth - 24;
+            ? availableWidth.clamp(0.0, 1120.0).toDouble()
+            : availableWidth;
         final columns = contentWidth >= 760 ? 2 : 1;
         final cardWidth = columns == 1
             ? contentWidth
@@ -150,6 +156,7 @@ class _SubjectBoard extends StatelessWidget {
               children: [
                 for (final subject in subjects)
                   SizedBox(
+                    key: ValueKey('subject-slot-${subject.code}'),
                     width: cardWidth,
                     child: SubjectCard(
                       key: ValueKey('subject-${subject.code}'),

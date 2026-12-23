@@ -255,7 +255,11 @@ void main() {
     () async {
       final provider = SubjectProvider(MemorySubjectStorage());
       await provider.load();
-      provider.setFilter(SubjectFilter.habilitadas);
+      provider.toggleStatusFilter(SubjectFilter.pendientes);
+      provider.toggleStatusFilter(SubjectFilter.enCurso);
+      provider.toggleStatusFilter(SubjectFilter.aprobadas);
+      expect(provider.selectedStatusFilters, {SubjectFilter.habilitadas});
+      expect(provider.allStatusFiltersSelected, isFalse);
 
       expect(provider.visibleSubjects.map((subject) => subject.code), [
         'FIS101',
@@ -404,11 +408,20 @@ void main() {
       expect(provider.countFor(SubjectFilter.pendientes), 1);
       expect(provider.countFor(SubjectFilter.aprobadas), 1);
 
-      // El estado se interseca con Nivel + Año; retocarlo lo limpia.
-      provider.toggleFilter(SubjectFilter.aprobadas);
+      // El estado se interseca con Nivel + Año como selección múltiple.
+      expect(provider.allStatusFiltersSelected, isTrue);
+      provider.toggleStatusFilter(SubjectFilter.habilitadas);
+      provider.toggleStatusFilter(SubjectFilter.pendientes);
+      provider.toggleStatusFilter(SubjectFilter.enCurso);
+      expect(provider.selectedStatusFilters, {SubjectFilter.aprobadas});
       expect(provider.visibleSubjects.map((subject) => subject.code), ['P1A']);
-      provider.toggleFilter(SubjectFilter.aprobadas);
-      expect(provider.filter, SubjectFilter.todas);
+      provider.toggleStatusFilter(SubjectFilter.aprobadas);
+      expect(provider.selectedStatusFilters, isEmpty);
+      expect(provider.visibleSubjects, isEmpty);
+      for (final filter in statusFilterOptions) {
+        provider.toggleStatusFilter(filter);
+      }
+      expect(provider.allStatusFiltersSelected, isTrue);
       expect(provider.visibleSubjects.map((subject) => subject.code), [
         'P1A',
         'P3P',
@@ -420,6 +433,18 @@ void main() {
       expect(provider.allLevelsSelected, isTrue);
       expect(provider.allYearsSelected, isTrue);
       expect(provider.visibleSubjects, hasLength(5));
+
+      // Con dos estados marcados se muestran ambas categorías.
+      provider.toggleStatusFilter(SubjectFilter.habilitadas);
+      provider.toggleStatusFilter(SubjectFilter.pendientes);
+      expect(provider.selectedStatusFilters, {
+        SubjectFilter.enCurso,
+        SubjectFilter.aprobadas,
+      });
+      expect(provider.visibleSubjects.map((subject) => subject.code), [
+        'P1A',
+        'L1C',
+      ]);
     },
   );
 

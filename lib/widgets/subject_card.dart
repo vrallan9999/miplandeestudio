@@ -19,6 +19,7 @@ const _prerequisitePendingBorder = Color(0xFFE2E8F0);
 const _deleteDangerForeground = Color(0xFF8E1212);
 const _lockApprovedForeground = Color(0xFF085C32);
 const _lockPendingForeground = Color(0xFF8E1212);
+const _pendingBlockedFill = Color(0xFFFEF0F0);
 
 class SubjectCard extends StatefulWidget {
   const SubjectCard({
@@ -54,13 +55,16 @@ class _SubjectCardState extends State<SubjectCard> {
     final subject = widget.subject;
     final theme = Theme.of(context);
     final statusColors = _statusColors(subject.status);
+    final blockedPending =
+        subject.status == SubjectStatus.pendiente && widget.evaluation.blocked;
+    final cardFill = blockedPending ? _pendingBlockedFill : statusColors.fill;
     final hasPrerequisites = widget.prerequisites.isNotEmpty;
     final allApproved =
         hasPrerequisites &&
         widget.prerequisites.every((prerequisite) => prerequisite.approved);
     final card = Card(
       margin: EdgeInsets.zero,
-      color: statusColors.fill,
+      color: cardFill,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(16),
         side: BorderSide(color: statusColors.border, width: 1.4),

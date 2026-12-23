@@ -1,6 +1,14 @@
 import 'package:miplanestudio/models/prerequisite_rules.dart';
 import 'package:miplanestudio/models/subject.dart';
 
+/// Estados disponibles como casillas en el filtro "Estado".
+const statusFilterOptions = [
+  SubjectFilter.habilitadas,
+  SubjectFilter.pendientes,
+  SubjectFilter.enCurso,
+  SubjectFilter.aprobadas,
+];
+
 enum SubjectFilter {
   todas,
   habilitadas,

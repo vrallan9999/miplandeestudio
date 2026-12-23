@@ -4,20 +4,12 @@ import 'package:miplanestudio/models/subject_filter.dart';
 import 'package:miplanestudio/providers/subject_provider.dart';
 import 'package:provider/provider.dart';
 
-const _statusFilters = [
-  SubjectFilter.habilitadas,
-  SubjectFilter.pendientes,
-  SubjectFilter.enCurso,
-  SubjectFilter.aprobadas,
-];
-
 class FilterBar extends StatelessWidget {
   const FilterBar({super.key});
 
   @override
   Widget build(BuildContext context) {
     final provider = context.watch<SubjectProvider>();
-    final scheme = Theme.of(context).colorScheme;
     final levels = provider.availableLevels;
     final years = provider.availableYears;
     return Padding(
@@ -41,11 +33,10 @@ class FilterBar extends StatelessWidget {
                     _DropdownOption(
                       value: level,
                       label: level.label,
+                      selected: provider.isLevelSelected(level),
                       key: ValueKey('level-option-${level.name}'),
                     ),
                 ],
-                isSelected: (provider, level) =>
-                    provider.isLevelSelected(level),
                 onToggle: provider.toggleLevel,
               ),
               _CheckboxDropdown<String>(
@@ -58,47 +49,28 @@ class FilterBar extends StatelessWidget {
                     _DropdownOption(
                       value: year,
                       label: formatSubjectYearLabel(year),
+                      selected: provider.isYearSelected(year),
                       key: ValueKey('year-option-$year'),
                     ),
                 ],
-                isSelected: (provider, year) => provider.isYearSelected(year),
                 onToggle: provider.toggleYear,
               ),
-              Container(
-                key: const ValueKey('filter-separator'),
-                width: 1,
-                height: 28,
-                color: const Color(0xFFCBD5E1),
+              _CheckboxDropdown<SubjectFilter>(
+                buttonKey: const ValueKey('status-dropdown-button'),
+                label: 'Estado',
+                allSelected: provider.allStatusFiltersSelected,
+                selectedCount: provider.selectedStatusFilters.length,
+                options: [
+                  for (final filter in statusFilterOptions)
+                    _DropdownOption(
+                      value: filter,
+                      label: '${filter.label} (${provider.countFor(filter)})',
+                      selected: provider.isStatusFilterSelected(filter),
+                      key: ValueKey('status-option-${filter.name}'),
+                    ),
+                ],
+                onToggle: provider.toggleStatusFilter,
               ),
-              for (final filter in _statusFilters)
-                FilterChip(
-                  key: ValueKey('filter-${filter.name}'),
-                  label: Text('${filter.label} (${provider.countFor(filter)})'),
-                  selected: provider.filter == filter,
-                  showCheckmark: false,
-                  visualDensity: VisualDensity.compact,
-                  materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 4,
-                    vertical: 2,
-                  ),
-                  labelStyle: TextStyle(
-                    color: provider.filter == filter
-                        ? scheme.onPrimary
-                        : const Color(0xFF101418),
-                    fontWeight: FontWeight.w400,
-                    fontSize: 14,
-                  ),
-                  selectedColor: scheme.primary,
-                  backgroundColor: scheme.surface,
-                  side: BorderSide(
-                    color: provider.filter == filter
-                        ? scheme.primary
-                        : const Color(0xFF101418),
-                    width: 1.4,
-                  ),
-                  onSelected: (_) => provider.toggleFilter(filter),
-                ),
             ],
           ),
         ),
@@ -111,11 +83,13 @@ class _DropdownOption<T> {
   const _DropdownOption({
     required this.value,
     required this.label,
+    required this.selected,
     required this.key,
   });
 
   final T value;
   final String label;
+  final bool selected;
   final Key key;
 }
 
@@ -126,7 +100,6 @@ class _CheckboxDropdown<T> extends StatelessWidget {
     required this.allSelected,
     required this.selectedCount,
     required this.options,
-    required this.isSelected,
     required this.onToggle,
   });
 
@@ -135,7 +108,6 @@ class _CheckboxDropdown<T> extends StatelessWidget {
   final bool allSelected;
   final int selectedCount;
   final List<_DropdownOption<T>> options;
-  final bool Function(SubjectProvider provider, T value) isSelected;
   final ValueChanged<T> onToggle;
 
   @override
@@ -153,19 +125,14 @@ class _CheckboxDropdown<T> extends StatelessWidget {
       ),
       menuChildren: [
         for (final option in options)
-          Builder(
-            builder: (context) {
-              final provider = context.watch<SubjectProvider>();
-              return KeyedSubtree(
-                key: option.key,
-                child: CheckboxMenuButton(
-                  value: isSelected(provider, option.value),
-                  closeOnActivate: false,
-                  onChanged: (_) => onToggle(option.value),
-                  child: Text(option.label),
-                ),
-              );
-            },
+          KeyedSubtree(
+            key: option.key,
+            child: CheckboxMenuButton(
+              value: option.selected,
+              closeOnActivate: false,
+              onChanged: (_) => onToggle(option.value),
+              child: Text(option.label),
+            ),
           ),
       ],
       builder: (context, controller, child) {

@@ -54,9 +54,9 @@ class SubjectProvider extends ChangeNotifier {
 
   List<Subject> _subjects = [];
   String _careerName = '';
-  SubjectFilter filter = SubjectFilter.todas;
   final Set<DegreeLevel> _excludedLevels = {};
   final Set<String> _excludedYears = {};
+  final Set<SubjectFilter> _excludedStatusFilters = {};
   bool editMode = false;
   bool loaded = false;
   String? loadError;
@@ -104,12 +104,26 @@ class SubjectProvider extends ChangeNotifier {
   bool get allYearsSelected =>
       availableYears.every((year) => _excludedYears.contains(year) == false);
 
+  bool isStatusFilterSelected(SubjectFilter filter) =>
+      !_excludedStatusFilters.contains(filter);
+
+  Set<SubjectFilter> get selectedStatusFilters =>
+      statusFilterOptions.where(isStatusFilterSelected).toSet();
+
+  bool get allStatusFiltersSelected =>
+      statusFilterOptions.every(isStatusFilterSelected);
+
   bool _matchesLevelAndYear(Subject subject) =>
       isLevelSelected(subject.degreeLevel) &&
       isYearSelected(subjectYearKey(subject));
 
+  bool _matchesStatusFilters(Subject subject) => statusFilterOptions.any(
+    (filter) =>
+        isStatusFilterSelected(filter) && filter.matches(subject, _subjects),
+  );
+
   bool _matchesActiveFilters(Subject subject) =>
-      _matchesLevelAndYear(subject) && filter.matches(subject, _subjects);
+      _matchesLevelAndYear(subject) && _matchesStatusFilters(subject);
 
   List<Subject> get _levelYearSubjects =>
       _subjects.where(_matchesLevelAndYear).toList();
@@ -193,24 +207,6 @@ class SubjectProvider extends ChangeNotifier {
     });
   }
 
-  void setFilter(SubjectFilter value) {
-    if (filter == value) {
-      return;
-    }
-    filter = value;
-    notifyListeners();
-  }
-
-  /// Si se vuelve a tocar el estado activo, se limpia y se muestran todas las
-  /// materias que cumplen Nivel + Año.
-  void toggleFilter(SubjectFilter value) {
-    if (value == SubjectFilter.todas) {
-      setFilter(SubjectFilter.todas);
-      return;
-    }
-    setFilter(filter == value ? SubjectFilter.todas : value);
-  }
-
   void toggleLevel(DegreeLevel level) {
     if (!_excludedLevels.remove(level)) {
       _excludedLevels.add(level);
@@ -221,6 +217,16 @@ class SubjectProvider extends ChangeNotifier {
   void toggleYear(String year) {
     if (!_excludedYears.remove(year)) {
       _excludedYears.add(year);
+    }
+    notifyListeners();
+  }
+
+  void toggleStatusFilter(SubjectFilter value) {
+    if (value == SubjectFilter.todas) {
+      return;
+    }
+    if (!_excludedStatusFilters.remove(value)) {
+      _excludedStatusFilters.add(value);
     }
     notifyListeners();
   }
