@@ -403,6 +403,7 @@ class ExcelService {
     return switch (_normalize(value)) {
       'pregrado' => DegreeLevel.pregrado,
       'licenciatura' => DegreeLevel.licenciatura,
+      'optativas' || 'optativa' => DegreeLevel.optativas,
       _ => null,
     };
   }

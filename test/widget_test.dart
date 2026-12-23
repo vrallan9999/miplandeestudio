@@ -18,13 +18,21 @@ void main() {
       expect(find.byTooltip('Edición'), findsOneWidget);
       expect(find.text('Solo Lectura'), findsNothing);
       expect(find.text('Edición'), findsNothing);
-      expect(find.text('Todas (6)'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('level-dropdown-button')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('year-dropdown-button')),
+        findsOneWidget,
+      );
+      expect(find.text('Nivel'), findsOneWidget);
+      expect(find.text('Año'), findsOneWidget);
+      expect(find.text('Todos'), findsNWidgets(2));
       expect(find.text('Habilitadas (2)'), findsOneWidget);
       expect(find.text('Promocionadas (2)'), findsOneWidget);
       expect(find.text('Cursando (1)'), findsOneWidget);
       expect(find.text('Pendientes (3)'), findsOneWidget);
-      expect(find.text('Pregrado (4)'), findsOneWidget);
-      expect(find.text('Licenciatura (2)'), findsOneWidget);
       // El marco y las correlativas quedan ocultos por defecto; solo se
       // muestra el candado en las materias que tienen correlativas.
       expect(find.text('Bloqueada'), findsNothing);
@@ -258,6 +266,30 @@ void main() {
       );
       final shape = card.shape! as RoundedRectangleBorder;
       expect(shape.side.color, const Color(0xFF7FB89A));
+      // Cada estado usa un relleno muy claro y conserva su borde sutil.
+      expect(card.color, const Color(0xFFF3FAF6));
+      final cursandoCard = tester.widget<Card>(
+        find.descendant(
+          of: find.byKey(const ValueKey('subject-MAT102')),
+          matching: find.byType(Card),
+        ),
+      );
+      expect(cursandoCard.color, const Color(0xFFF3F8FE));
+      expect(
+        (cursandoCard.shape! as RoundedRectangleBorder).side.color,
+        const Color(0xFF8CAAD6),
+      );
+      final pendienteCard = tester.widget<Card>(
+        find.descendant(
+          of: find.byKey(const ValueKey('subject-FIS101')),
+          matching: find.byType(Card),
+        ),
+      );
+      expect(pendienteCard.color, const Color(0xFFFFFAEE));
+      expect(
+        (pendienteCard.shape! as RoundedRectangleBorder).side.color,
+        const Color(0xFFD9B25F),
+      );
 
       // Las correlativas se despliegan directamente desde el candado, sin
       // marco ni fondo que las rodee.
@@ -629,7 +661,7 @@ void main() {
       }
     }
 
-    for (final label in ['Todas (6)', 'Pendiente', 'Promocionado']) {
+    for (final label in ['Habilitadas (2)', 'Pendiente', 'Promocionado']) {
       final texts = tester.widgetList<Text>(find.text(label));
       for (final text in texts) {
         final weight = text.style?.fontWeight;
@@ -652,10 +684,29 @@ void main() {
 
       expect(tester.takeException(), isNull);
       expect(
-        find.ancestor(of: find.text('Todas (6)'), matching: find.byType(Wrap)),
+        find.ancestor(
+          of: find.text('Habilitadas (2)'),
+          matching: find.byType(Wrap),
+        ),
         findsOneWidget,
       );
-      expect(find.text('Licenciatura (2)'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('level-dropdown-button')));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('level-option-pregrado')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('level-option-licenciatura')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('level-option-optativas')),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+      await tester.tapAt(const Offset(5, 580));
+      await tester.pumpAndSettle();
 
       await tester.tap(find.byTooltip('Edición'));
       await tester.pumpAndSettle();
@@ -663,6 +714,75 @@ void main() {
       expect(tester.takeException(), isNull);
       expect(find.text('Agregar materia'), findsOneWidget);
       expect(find.byKey(const ValueKey('edit-career-name')), findsOneWidget);
+    },
+  );
+  testWidgets(
+    'Nivel, Año y Estado se combinan con AND y los contadores siguen el cruce',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      await tester.pumpWidget(const MiPlanEstudioApp());
+      await _pumpUntilFound(tester, find.text('MAT101'));
+
+      await tester.tap(find.byKey(const ValueKey('level-dropdown-button')));
+      await tester.pumpAndSettle();
+
+      CheckboxMenuButton option(String key) =>
+          tester.widget<CheckboxMenuButton>(
+            find.descendant(
+              of: find.byKey(ValueKey(key)),
+              matching: find.byType(CheckboxMenuButton),
+            ),
+          );
+      final pregrado = option('level-option-pregrado');
+      final licenciatura = option('level-option-licenciatura');
+      final optativas = option('level-option-optativas');
+      expect(pregrado.value, isTrue);
+      expect(licenciatura.value, isTrue);
+      expect(optativas.value, isTrue);
+
+      // Desmarcar Licenciatura deja solo las materias de Pregrado.
+      await tester.tap(find.byKey(const ValueKey('level-option-licenciatura')));
+      await tester.pumpAndSettle();
+      expect(option('level-option-licenciatura').value, isFalse);
+      expect(find.byKey(const ValueKey('subject-MAT101')), findsOneWidget);
+      expect(find.byKey(const ValueKey('subject-FIS101')), findsOneWidget);
+      expect(find.byKey(const ValueKey('subject-INF201')), findsNothing);
+      expect(find.byKey(const ValueKey('subject-FIS201')), findsNothing);
+      expect(find.text('Habilitadas (1)'), findsOneWidget);
+      expect(find.text('Pendientes (1)'), findsOneWidget);
+      expect(find.text('Cursando (1)'), findsOneWidget);
+      expect(find.text('Promocionadas (2)'), findsOneWidget);
+      final levelButton = find.byKey(const ValueKey('level-dropdown-button'));
+      expect(
+        find.descendant(of: levelButton, matching: find.text('Todos')),
+        findsNothing,
+      );
+
+      await tester.tapAt(const Offset(780, 580));
+      await tester.pumpAndSettle();
+
+      // Elegir un estado interseca con el Nivel; volver a tocarlo lo limpia.
+      await tester.tap(find.byKey(const ValueKey('filter-pendientes')));
+      await tester.pump();
+      expect(find.byKey(const ValueKey('subject-FIS101')), findsOneWidget);
+      expect(find.byKey(const ValueKey('subject-MAT101')), findsNothing);
+
+      await tester.tap(find.byKey(const ValueKey('filter-pendientes')));
+      await tester.pump();
+      expect(find.byKey(const ValueKey('subject-MAT101')), findsOneWidget);
+
+      // El desplegable Año muestra el año presente y también interseca.
+      await tester.tap(find.byKey(const ValueKey('year-dropdown-button')));
+      await tester.pumpAndSettle();
+      expect(find.text('1º Año'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('year-option-1')));
+      await tester.pumpAndSettle();
+      expect(find.text('No hay materias para este filtro.'), findsOneWidget);
+      expect(find.text('Habilitadas (0)'), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('year-option-1')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('subject-MAT101')), findsOneWidget);
     },
   );
 }

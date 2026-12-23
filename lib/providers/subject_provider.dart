@@ -55,6 +55,8 @@ class SubjectProvider extends ChangeNotifier {
   List<Subject> _subjects = [];
   String _careerName = '';
   SubjectFilter filter = SubjectFilter.todas;
+  final Set<DegreeLevel> _excludedLevels = {};
+  final Set<String> _excludedYears = {};
   bool editMode = false;
   bool loaded = false;
   String? loadError;
@@ -66,11 +68,64 @@ class SubjectProvider extends ChangeNotifier {
   String get careerName =>
       _careerName.trim().isEmpty ? defaultCareerName : _careerName.trim();
 
-  List<Subject> get visibleSubjects => sortSubjectsByTerm(
-    _subjects.where((subject) => filter.matches(subject, _subjects)).toList(),
+  /// Niveles disponibles para filtrar. Incluye los niveles base y cualquier
+  /// otro nivel presente en el plan, sin perder datos desconocidos.
+  List<DegreeLevel> get availableLevels {
+    final result = [...DegreeLevel.values];
+    for (final subject in _subjects) {
+      if (!result.contains(subject.degreeLevel)) {
+        result.add(subject.degreeLevel);
+      }
+    }
+    return List.unmodifiable(result);
+  }
+
+  bool isLevelSelected(DegreeLevel level) => !_excludedLevels.contains(level);
+
+  Set<DegreeLevel> get selectedLevels =>
+      availableLevels.where(isLevelSelected).toSet();
+
+  bool get allLevelsSelected => availableLevels.every(
+    (level) => _excludedLevels.contains(level) == false,
   );
 
-  int countFor(SubjectFilter value) => value.count(_subjects);
+  /// Años presentes en el plan, ordenados numéricamente.
+  List<String> get availableYears {
+    final years = <String>{
+      for (final subject in _subjects) subjectYearKey(subject),
+    }.toList()..sort(compareSubjectYears);
+    return List.unmodifiable(years);
+  }
+
+  bool isYearSelected(String year) => !_excludedYears.contains(year);
+
+  Set<String> get selectedYears => availableYears.where(isYearSelected).toSet();
+
+  bool get allYearsSelected =>
+      availableYears.every((year) => _excludedYears.contains(year) == false);
+
+  bool _matchesLevelAndYear(Subject subject) =>
+      isLevelSelected(subject.degreeLevel) &&
+      isYearSelected(subjectYearKey(subject));
+
+  bool _matchesActiveFilters(Subject subject) =>
+      _matchesLevelAndYear(subject) && filter.matches(subject, _subjects);
+
+  List<Subject> get _levelYearSubjects =>
+      _subjects.where(_matchesLevelAndYear).toList();
+
+  List<Subject> get visibleSubjects =>
+      sortSubjectsByTerm(_subjects.where(_matchesActiveFilters).toList());
+
+  /// Cuenta las materias que cumplen el cruce actual de Nivel + Año y el
+  /// estado indicado.
+  int countFor(SubjectFilter value) {
+    final base = _levelYearSubjects;
+    if (value == SubjectFilter.todas) {
+      return base.length;
+    }
+    return base.where((subject) => value.matches(subject, _subjects)).length;
+  }
 
   Future<void> flush() => _saveChain;
 
@@ -146,6 +201,30 @@ class SubjectProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Si se vuelve a tocar el estado activo, se limpia y se muestran todas las
+  /// materias que cumplen Nivel + Año.
+  void toggleFilter(SubjectFilter value) {
+    if (value == SubjectFilter.todas) {
+      setFilter(SubjectFilter.todas);
+      return;
+    }
+    setFilter(filter == value ? SubjectFilter.todas : value);
+  }
+
+  void toggleLevel(DegreeLevel level) {
+    if (!_excludedLevels.remove(level)) {
+      _excludedLevels.add(level);
+    }
+    notifyListeners();
+  }
+
+  void toggleYear(String year) {
+    if (!_excludedYears.remove(year)) {
+      _excludedYears.add(year);
+    }
+    notifyListeners();
+  }
+
   EnrollmentEvaluation evaluate(Subject subject) =>
       evaluateEnrollment(subject, _subjects);
 
@@ -195,7 +274,7 @@ class SubjectProvider extends ChangeNotifier {
     _enforceConsistency();
     _persist();
     notifyListeners();
-    if (!filter.matches(_subjects.last, _subjects)) {
+    if (!_matchesActiveFilters(_subjects.last)) {
       return 'Materia agregada. Cambiá el filtro para verla.';
     }
     return null;

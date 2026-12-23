@@ -181,6 +181,8 @@ void main() {
     expect(SubjectStatus.parse('en_curso'), SubjectStatus.enCurso);
     expect(SubjectStatus.parse('aprobado'), SubjectStatus.aprobado);
     expect(SubjectStatus.parse('cursando'), SubjectStatus.enCurso);
+    expect(DegreeLevel.parse('optativas'), DegreeLevel.optativas);
+    expect(DegreeLevel.parse('Optativa'), DegreeLevel.optativas);
     expect(SubjectStatus.parse('promocionado'), SubjectStatus.aprobado);
     expect(SubjectStatus.enCurso.label, 'Cursando');
     expect(SubjectStatus.aprobado.label, 'Promocionado');
@@ -292,8 +294,12 @@ void main() {
     expect(provider.countFor(SubjectFilter.aprobadas), 2);
     expect(provider.countFor(SubjectFilter.enCurso), 1);
     expect(provider.countFor(SubjectFilter.pendientes), 3);
-    expect(provider.countFor(SubjectFilter.pregrado), 4);
-    expect(provider.countFor(SubjectFilter.licenciatura), 2);
+    expect(provider.availableLevels, [
+      DegreeLevel.pregrado,
+      DegreeLevel.licenciatura,
+      DegreeLevel.optativas,
+    ]);
+    expect(provider.availableYears, ['1']);
 
     provider.cycleStatus('seed-fis101');
     expect(provider.countFor(SubjectFilter.habilitadas), 1);
@@ -312,8 +318,110 @@ void main() {
     ]);
     expect(provider.countFor(SubjectFilter.todas), 7);
     expect(provider.countFor(SubjectFilter.pendientes), 3);
-    expect(provider.countFor(SubjectFilter.licenciatura), 3);
   });
+
+  test(
+    'Nivel, Año y Estado se combinan con intersección y contadores del cruce',
+    () async {
+      Subject make(
+        String code,
+        String term,
+        DegreeLevel level,
+        SubjectStatus status,
+      ) => Subject(
+        id: code,
+        code: code,
+        name: code,
+        term: term,
+        status: status,
+        degreeLevel: level,
+      );
+
+      final storage = MemorySubjectStorage()
+        ..stored = [
+          make(
+            'P1A',
+            'Año 1 · Periodo 1',
+            DegreeLevel.pregrado,
+            SubjectStatus.aprobado,
+          ),
+          make(
+            'L1C',
+            'Año 1 · Periodo 2',
+            DegreeLevel.licenciatura,
+            SubjectStatus.enCurso,
+          ),
+          make(
+            'O2P',
+            'Año 2 · Periodo 1',
+            DegreeLevel.optativas,
+            SubjectStatus.pendiente,
+          ),
+          make(
+            'P3P',
+            'Año 3 · Periodo 1',
+            DegreeLevel.pregrado,
+            SubjectStatus.pendiente,
+          ),
+          make(
+            'L10P',
+            'Año 10 · Periodo 1',
+            DegreeLevel.licenciatura,
+            SubjectStatus.pendiente,
+          ),
+        ];
+      final provider = SubjectProvider(storage);
+      await provider.load();
+
+      // Años ordenados numéricamente (10 va después de 3).
+      expect(provider.availableYears, ['1', '2', '3', '10']);
+      expect(formatSubjectYearLabel('1'), '1º Año');
+      expect(formatSubjectYearLabel(''), 'Sin año');
+      expect(provider.allLevelsSelected, isTrue);
+      expect(provider.allYearsSelected, isTrue);
+
+      // Excluir Licenciatura deja Pregrado + Optativas.
+      provider.toggleLevel(DegreeLevel.licenciatura);
+      expect(provider.selectedLevels, [
+        DegreeLevel.pregrado,
+        DegreeLevel.optativas,
+      ]);
+      expect(provider.visibleSubjects.map((subject) => subject.code), [
+        'P1A',
+        'O2P',
+        'P3P',
+      ]);
+      expect(provider.countFor(SubjectFilter.aprobadas), 1);
+      expect(provider.countFor(SubjectFilter.enCurso), 0);
+      expect(provider.countFor(SubjectFilter.pendientes), 2);
+
+      // Excluir Año 2 interseca con el nivel elegido.
+      provider.toggleYear('2');
+      expect(provider.visibleSubjects.map((subject) => subject.code), [
+        'P1A',
+        'P3P',
+      ]);
+      expect(provider.countFor(SubjectFilter.pendientes), 1);
+      expect(provider.countFor(SubjectFilter.aprobadas), 1);
+
+      // El estado se interseca con Nivel + Año; retocarlo lo limpia.
+      provider.toggleFilter(SubjectFilter.aprobadas);
+      expect(provider.visibleSubjects.map((subject) => subject.code), ['P1A']);
+      provider.toggleFilter(SubjectFilter.aprobadas);
+      expect(provider.filter, SubjectFilter.todas);
+      expect(provider.visibleSubjects.map((subject) => subject.code), [
+        'P1A',
+        'P3P',
+      ]);
+
+      // Volver a marcar todo restaura todas las materias.
+      provider.toggleLevel(DegreeLevel.licenciatura);
+      provider.toggleYear('2');
+      expect(provider.allLevelsSelected, isTrue);
+      expect(provider.allYearsSelected, isTrue);
+      expect(provider.visibleSubjects, hasLength(5));
+    },
+  );
 
   test('el nombre de la carrera se guarda y se recupera', () async {
     final settings = MemoryPlanSettings();

@@ -60,6 +60,7 @@ class _SubjectCardState extends State<SubjectCard> {
         widget.prerequisites.every((prerequisite) => prerequisite.approved);
     final card = Card(
       margin: EdgeInsets.zero,
+      color: statusColors.fill,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(16),
         side: BorderSide(color: statusColors.border, width: 1.4),
@@ -395,11 +396,13 @@ class _StatusColors {
     required this.foreground,
     required this.background,
     required this.border,
+    required this.fill,
   });
 
   final Color foreground;
   final Color background;
   final Color border;
+  final Color fill;
 }
 
 _StatusColors _statusColors(SubjectStatus status) => switch (status) {
@@ -407,15 +410,18 @@ _StatusColors _statusColors(SubjectStatus status) => switch (status) {
     foreground: Color(0xFF085C32),
     background: Color(0xFFE5F6EC),
     border: Color(0xFF7FB89A),
+    fill: Color(0xFFF3FAF6),
   ),
   SubjectStatus.enCurso => const _StatusColors(
     foreground: Color(0xFF0A2F66),
     background: Color(0xFFE4ECF8),
     border: Color(0xFF8CAAD6),
+    fill: Color(0xFFF3F8FE),
   ),
   SubjectStatus.pendiente => const _StatusColors(
     foreground: Color(0xFF5C3B00),
     background: Color(0xFFFFF3D6),
     border: Color(0xFFD9B25F),
+    fill: Color(0xFFFFFAEE),
   ),
 };

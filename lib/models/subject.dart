@@ -31,19 +31,23 @@ enum SubjectStatus {
 
 enum DegreeLevel {
   pregrado,
-  licenciatura;
+  licenciatura,
+  optativas;
 
   String get label => switch (this) {
     DegreeLevel.pregrado => 'Pregrado',
     DegreeLevel.licenciatura => 'Licenciatura',
+    DegreeLevel.optativas => 'Optativas',
   };
 
   String get storageValue => name;
 
-  static DegreeLevel parse(String? value) => switch (value) {
-    'licenciatura' => DegreeLevel.licenciatura,
-    _ => DegreeLevel.pregrado,
-  };
+  static DegreeLevel parse(String? value) =>
+      switch (value?.trim().toLowerCase()) {
+        'licenciatura' => DegreeLevel.licenciatura,
+        'optativas' || 'optativa' => DegreeLevel.optativas,
+        _ => DegreeLevel.pregrado,
+      };
 }
 
 class Subject {
@@ -171,6 +175,41 @@ SubjectTermParts parseSubjectTerm(String term) {
     return SubjectTermParts(year: match.group(0)!, period: '');
   }
   return const SubjectTermParts(year: '', period: '');
+}
+
+/// Año de cursada de una materia ("1", "2", ...). Vacío si el término no
+/// tiene un año identificable.
+String subjectYearKey(Subject subject) =>
+    parseSubjectTerm(subject.term).year.trim();
+
+String formatSubjectYearLabel(String year) {
+  final normalized = year.trim();
+  if (normalized.isEmpty) {
+    return 'Sin año';
+  }
+  return '$normalizedº Año';
+}
+
+/// Ordena años numéricamente (1, 2, 3, 10) y deja al final los no numéricos
+/// o vacíos.
+int compareSubjectYears(String a, String b) {
+  final aNumber = int.tryParse(a.trim());
+  final bNumber = int.tryParse(b.trim());
+  if (aNumber != null && bNumber != null) {
+    return aNumber.compareTo(bNumber);
+  }
+  if (aNumber != null) {
+    return -1;
+  }
+  if (bNumber != null) {
+    return 1;
+  }
+  final aEmpty = a.trim().isEmpty;
+  final bEmpty = b.trim().isEmpty;
+  if (aEmpty != bEmpty) {
+    return aEmpty ? 1 : -1;
+  }
+  return a.compareTo(b);
 }
 
 String formatSubjectTerm({required String year, required String period}) {
