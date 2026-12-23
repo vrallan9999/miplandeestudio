@@ -1,10 +1,22 @@
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:miplanestudio/main.dart';
+import 'package:miplanestudio/models/subject.dart';
+import 'package:miplanestudio/widgets/subject_card.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  setUpAll(() async {
+    // Cargamos la tipografía real para medir los botones como en el teléfono.
+    final loader = FontLoader('Atkinson Hyperlegible')
+      ..addFont(
+        rootBundle.load('assets/fonts/AtkinsonHyperlegible-Regular.ttf'),
+      );
+    await loader.load();
+  });
 
   testWidgets(
     'abre con el plan de ejemplo, filtros con contador y modo solo lectura',
@@ -78,27 +90,35 @@ void main() {
     },
   );
 
-  testWidgets('en solo lectura el toque avanza una materia habilitada', (
-    tester,
-  ) async {
-    SharedPreferences.setMockInitialValues({});
-    await tester.pumpWidget(const MiPlanEstudioApp());
-    await _pumpUntilFound(tester, find.text('FIS101'));
+  testWidgets(
+    'en solo lectura solo la etiqueta de estado avanza una materia habilitada',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      await tester.pumpWidget(const MiPlanEstudioApp());
+      await _pumpUntilFound(tester, find.text('FIS101'));
 
-    final fisica = find.byKey(const ValueKey('cycle-FIS101'));
-    await tester.ensureVisible(fisica);
-    await tester.pump();
-    await tester.tap(fisica);
-    await tester.pump();
+      final card = find.byKey(const ValueKey('subject-FIS101'));
+      await tester.ensureVisible(card);
+      await tester.pump();
 
-    expect(
-      find.descendant(
-        of: find.byKey(const ValueKey('subject-FIS101')),
-        matching: find.text('Cursando'),
-      ),
-      findsOneWidget,
-    );
-  });
+      // Tocar el cuerpo o el título de la tarjeta no debe cambiar el estado.
+      await tester.tap(find.descendant(of: card, matching: find.text('Física I')));
+      await tester.pump();
+      expect(
+        find.descendant(of: card, matching: find.text('Pendiente')),
+        findsOneWidget,
+      );
+
+      // Solo el chip de estado avanza Pendiente -> Cursando.
+      final statusChip = find.byKey(const ValueKey('cycle-FIS101'));
+      await tester.tap(statusChip);
+      await tester.pump();
+      expect(
+        find.descendant(of: card, matching: find.text('Cursando')),
+        findsOneWidget,
+      );
+    },
+  );
 
   testWidgets('los contadores de filtros se actualizan al cambiar el estado', (
     tester,
@@ -248,22 +268,38 @@ void main() {
       final codeBadge = decorationOf(
         find.byKey(const ValueKey('code-badge-MAT101')),
       );
-      final levelBadge = decorationOf(
-        find.byKey(const ValueKey('level-badge-MAT101')),
-      );
-      final termBadge = decorationOf(
-        find.byKey(const ValueKey('term-badge-MAT101')),
+      final yearBadge = decorationOf(
+        find.byKey(const ValueKey('year-badge-MAT101')),
       );
       final statusBadge = decorationOf(
         find.byKey(const ValueKey('status-badge-MAT101')),
       );
 
-      // Código, nivel y cuatrimestre comparten el chip neutro.
-      expect(codeBadge.color, levelBadge.color);
-      expect(codeBadge.color, termBadge.color);
+      // Ya no se muestran los chips de nivel ni de periodo.
+      expect(find.byKey(const ValueKey('level-badge-MAT101')), findsNothing);
+      expect(find.byKey(const ValueKey('term-badge-MAT101')), findsNothing);
+      final mat101Card = find.byKey(const ValueKey('subject-MAT101'));
+      expect(
+        find.descendant(of: mat101Card, matching: find.text('Pregrado')),
+        findsNothing,
+      );
+      expect(
+        find.descendant(
+          of: mat101Card,
+          matching: find.textContaining('Periodo'),
+        ),
+        findsNothing,
+      );
+      expect(
+        find.descendant(of: mat101Card, matching: find.text('1er AÑO')),
+        findsOneWidget,
+      );
+
+      // Código y año comparten el chip neutro.
+      expect(codeBadge.color, yearBadge.color);
       expect(
         (codeBadge.border! as Border).top.color,
-        (levelBadge.border! as Border).top.color,
+        (yearBadge.border! as Border).top.color,
       );
       expect(codeBadge.color, const Color(0xFFF1F3F6));
       expect((codeBadge.border! as Border).top.color, const Color(0xFFD8DEE6));
@@ -319,8 +355,8 @@ void main() {
         const Color(0xFFD9B25F),
       );
 
-      // Las correlativas se despliegan directamente desde el candado, sin
-      // marco ni fondo que las rodee.
+      // Las correlativas se despliegan directamente desde el botón de
+      // correlativas, sin marco ni fondo que las rodee.
       final toggleFis101 = find.byKey(
         const ValueKey('prerequisite-toggle-FIS101'),
       );
@@ -409,36 +445,47 @@ void main() {
       await tester.pumpWidget(const MiPlanEstudioApp());
       await _pumpUntilFound(tester, find.text('FIS101'));
 
-      // Las correlativas están ocultas hasta pulsar el candado.
+      // Las correlativas están ocultas hasta pulsar el botón de correlativas.
       final aprobada = find.byKey(const ValueKey('prerequisite-FIS101-MAT101'));
       expect(aprobada, findsNothing);
 
-      Icon lockIcon(String code) => tester.widget<Icon>(
+      Icon prerequisiteIcon(String code) => tester.widget<Icon>(
         find.descendant(
           of: find.byKey(ValueKey('prerequisite-toggle-$code')),
           matching: find.byType(Icon),
         ),
       );
 
-      // FIS101 tiene su correlativa MAT101 promocionada: candado abierto verde.
-      expect(lockIcon('FIS101').icon, Icons.lock_open);
-      expect(lockIcon('FIS101').color, const Color(0xFF085C32));
-      // MAT102 también tiene todas sus correlativas promocionadas.
-      expect(lockIcon('MAT102').icon, Icons.lock_open);
-      expect(lockIcon('MAT102').color, const Color(0xFF085C32));
-      // FIS201 tiene correlativas sin promocionar: candado cerrado rojo.
-      expect(lockIcon('FIS201').icon, Icons.lock_outline);
-      expect(lockIcon('FIS201').color, const Color(0xFF8E1212));
-      final fis101LockBefore = (
-        icon: lockIcon('FIS101').icon,
-        color: lockIcon('FIS101').color,
+      // Todas usan el mismo ícono de correlativas del modo Edición.
+      expect(
+        prerequisiteIcon('FIS101').icon,
+        Icons.account_tree_outlined,
       );
-      final fis201LockBefore = (
-        icon: lockIcon('FIS201').icon,
-        color: lockIcon('FIS201').color,
+      expect(
+        prerequisiteIcon('MAT102').icon,
+        Icons.account_tree_outlined,
+      );
+      expect(
+        prerequisiteIcon('FIS201').icon,
+        Icons.account_tree_outlined,
       );
 
-      // Desplegar FIS101, MAT102 y FIS201 desde sus candados.
+      // FIS101 tiene su correlativa MAT101 promocionada: verde.
+      expect(prerequisiteIcon('FIS101').color, const Color(0xFF085C32));
+      // MAT102 también tiene todas sus correlativas promocionadas.
+      expect(prerequisiteIcon('MAT102').color, const Color(0xFF085C32));
+      // FIS201 tiene correlativas sin promocionar: rojo.
+      expect(prerequisiteIcon('FIS201').color, const Color(0xFF8E1212));
+      final fis101LockBefore = (
+        icon: prerequisiteIcon('FIS101').icon,
+        color: prerequisiteIcon('FIS101').color,
+      );
+      final fis201LockBefore = (
+        icon: prerequisiteIcon('FIS201').icon,
+        color: prerequisiteIcon('FIS201').color,
+      );
+
+      // Desplegar FIS101, MAT102 y FIS201 desde sus botones de correlativas.
       for (final code in ['FIS101', 'MAT102', 'FIS201']) {
         final toggle = find.byKey(ValueKey('prerequisite-toggle-$code'));
         await tester.ensureVisible(toggle);
@@ -447,16 +494,17 @@ void main() {
         await tester.pump();
       }
 
-      // Expandir u ocultar no cambia el ícono ni el color del candado: solo
+      // Expandir u ocultar no cambia el ícono ni el color del botón: solo
       // depende del estado real de las correlativas.
-      expect(lockIcon('FIS101').icon, fis101LockBefore.icon);
-      expect(lockIcon('FIS101').color, fis101LockBefore.color);
-      expect(lockIcon('FIS201').icon, fis201LockBefore.icon);
-      expect(lockIcon('FIS201').color, fis201LockBefore.color);
-      expect(lockIcon('MAT102').icon, Icons.lock_open);
-      expect(lockIcon('MAT102').color, const Color(0xFF085C32));
+      expect(prerequisiteIcon('FIS101').icon, fis101LockBefore.icon);
+      expect(prerequisiteIcon('FIS101').color, fis101LockBefore.color);
+      expect(prerequisiteIcon('FIS201').icon, fis201LockBefore.icon);
+      expect(prerequisiteIcon('FIS201').color, fis201LockBefore.color);
+      expect(prerequisiteIcon('MAT102').icon, Icons.account_tree_outlined);
+      expect(prerequisiteIcon('MAT102').color, const Color(0xFF085C32));
 
-      // Pulsar el candado no debe cambiar el estado de la materia.
+      // Pulsar el botón de correlativas no debe cambiar el estado de la
+      // materia.
       expect(
         find.descendant(
           of: find.byKey(const ValueKey('subject-FIS101')),
@@ -542,18 +590,18 @@ void main() {
         );
       }
 
-      // Al cambiar el estado, los chips y el candado se actualizan en tiempo
-      // real.
+      // Al cambiar el estado, los chips y el botón de correlativas se
+      // actualizan en tiempo real.
       final cycleMat101 = find.byKey(const ValueKey('cycle-MAT101'));
       await tester.ensureVisible(cycleMat101);
       await tester.pump();
       await tester.tap(cycleMat101);
       await tester.pump();
 
-      expect(lockIcon('FIS101').color, const Color(0xFF8E1212));
-      expect(lockIcon('FIS101').icon, Icons.lock_outline);
-      expect(lockIcon('MAT102').color, const Color(0xFF8E1212));
-      expect(lockIcon('MAT102').icon, Icons.lock_outline);
+      expect(prerequisiteIcon('FIS101').color, const Color(0xFF8E1212));
+      expect(prerequisiteIcon('FIS101').icon, Icons.account_tree_outlined);
+      expect(prerequisiteIcon('MAT102').color, const Color(0xFF8E1212));
+      expect(prerequisiteIcon('MAT102').icon, Icons.account_tree_outlined);
       expect(
         find.descendant(
           of: aprobada,
@@ -588,7 +636,7 @@ void main() {
   );
 
   testWidgets(
-    'las tarjetas colapsadas tienen altura uniforme y el candado es circular',
+    'las tarjetas colapsadas tienen altura uniforme y el botón de correlativas es circular',
     (tester) async {
       SharedPreferences.setMockInitialValues({});
       await tester.pumpWidget(const MiPlanEstudioApp());
@@ -607,14 +655,16 @@ void main() {
         find.byKey(const ValueKey('prerequisite-toggle-FIS101')),
       );
       expect(toggle.iconSize, 26);
+      expect(toggle.icon, isA<Icon>());
+      expect((toggle.icon as Icon).icon, Icons.account_tree_outlined);
       expect(toggle.style?.shape?.resolve({}), isA<CircleBorder>());
       expect(
         toggle.constraints,
         const BoxConstraints.tightFor(width: 48, height: 48),
       );
 
-      // El candado queda centrado verticalmente respecto del bloque de las
-      // dos filas superiores (chips + título).
+      // El botón de correlativas queda centrado verticalmente respecto del
+      // bloque de las dos filas superiores (chips + título).
       final toggleRect = tester.getRect(
         find.byKey(const ValueKey('prerequisite-toggle-FIS101')),
       );
@@ -731,7 +781,7 @@ void main() {
   });
 
   testWidgets(
-    'en pantallas angostas los filtros pasan a otra línea sin desbordar',
+    'en pantallas angostas los filtros compactos entran en una sola línea',
     (tester) async {
       tester.view.physicalSize = const Size(360, 800);
       tester.view.devicePixelRatio = 1.0;
@@ -750,6 +800,28 @@ void main() {
         ),
         findsOneWidget,
       );
+
+      // Nivel, Año y Estado comparten la misma fila sin desbordar.
+      final levelRect = tester.getRect(
+        find.byKey(const ValueKey('level-dropdown-button')),
+      );
+      final yearRect = tester.getRect(
+        find.byKey(const ValueKey('year-dropdown-button')),
+      );
+      final statusRect = tester.getRect(
+        find.byKey(const ValueKey('status-dropdown-button')),
+      );
+      expect(yearRect.top, moreOrLessEquals(levelRect.top, epsilon: 0.1));
+      expect(statusRect.top, moreOrLessEquals(levelRect.top, epsilon: 0.1));
+      expect(statusRect.right, lessThanOrEqualTo(360));
+
+      final levelButton = tester.widget<OutlinedButton>(
+        find.byKey(const ValueKey('level-dropdown-button')),
+      );
+      final padding =
+          levelButton.style?.padding?.resolve({}) as EdgeInsets?;
+      expect(padding?.left, lessThanOrEqualTo(8));
+      expect(padding?.right, lessThanOrEqualTo(8));
       await tester.tap(find.byKey(const ValueKey('level-dropdown-button')));
       await tester.pumpAndSettle();
       expect(
@@ -776,6 +848,25 @@ void main() {
       expect(find.byKey(const ValueKey('edit-career-name')), findsOneWidget);
     },
   );
+
+  testWidgets('el título de la materia queda en una sola línea compacta', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    await tester.pumpWidget(const MiPlanEstudioApp());
+    await _pumpUntilFound(tester, find.text('MAT101'));
+
+    final title = tester.widget<Text>(
+      find.descendant(
+        of: find.byKey(const ValueKey('subject-MAT101')),
+        matching: find.text('Matemática I'),
+      ),
+    );
+    expect(title.maxLines, 1);
+    expect(title.overflow, TextOverflow.ellipsis);
+    expect(title.style?.fontSize, lessThanOrEqualTo(16));
+  });
+
   testWidgets(
     'Nivel, Año y Estado se combinan con AND y los contadores siguen el cruce',
     (tester) async {
@@ -915,6 +1006,24 @@ void main() {
       expect(find.byKey(const ValueKey('subject-MAT101')), findsOneWidget);
     },
   );
+
+  test('formatea el chip de año como ordinal compacto sin periodo', () {
+    Subject subjectWithTerm(String term) => Subject(
+      id: 'id-$term',
+      code: 'TST101',
+      name: 'Materia de prueba',
+      term: term,
+      status: SubjectStatus.pendiente,
+      degreeLevel: DegreeLevel.pregrado,
+    );
+
+    expect(formatSubjectYearChip(subjectWithTerm('Año 1 · Periodo 2')), '1er AÑO');
+    expect(formatSubjectYearChip(subjectWithTerm('Año 2 · Periodo 1')), '2do AÑO');
+    expect(formatSubjectYearChip(subjectWithTerm('Año 3 · Periodo 1')), '3er AÑO');
+    expect(formatSubjectYearChip(subjectWithTerm('Año 4 · Periodo 1')), '4to AÑO');
+    expect(formatSubjectYearChip(subjectWithTerm('Año 5 · Periodo 2')), '5to AÑO');
+    expect(formatSubjectYearChip(subjectWithTerm('')), 'SIN AÑO');
+  });
 }
 
 Future<void> _pumpUntilFound(WidgetTester tester, Finder finder) async {

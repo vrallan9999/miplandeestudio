@@ -21,6 +21,33 @@ const _lockApprovedForeground = Color(0xFF085C32);
 const _lockPendingForeground = Color(0xFF8E1212);
 const _pendingBlockedFill = Color(0xFFFEF0F0);
 
+/// Etiqueta compacta de año para la tarjeta: "1er AÑO", "2do AÑO", etc.
+String formatSubjectYearChip(Subject subject) {
+  final year = subjectYearKey(subject).trim();
+  if (year.isEmpty) {
+    return 'SIN AÑO';
+  }
+  final number = int.tryParse(year);
+  if (number == null) {
+    return '${year.toUpperCase()} AÑO';
+  }
+  final suffix = switch (number) {
+    1 => 'er',
+    2 => 'do',
+    3 => 'er',
+    4 || 5 || 6 => 'to',
+    7 => 'mo',
+    8 => 'vo',
+    9 => 'no',
+    10 => 'mo',
+    _ => null,
+  };
+  if (suffix == null) {
+    return '$numberº AÑO';
+  }
+  return '$number$suffix AÑO';
+}
+
 class SubjectCard extends StatefulWidget {
   const SubjectCard({
     super.key,
@@ -62,6 +89,26 @@ class _SubjectCardState extends State<SubjectCard> {
     final allApproved =
         hasPrerequisites &&
         widget.prerequisites.every((prerequisite) => prerequisite.approved);
+    final statusBadge = _Badge(
+      key: ValueKey('status-badge-${subject.code}'),
+      label: subject.status.label,
+      foreground: statusColors.foreground,
+      background: statusColors.background,
+      border: statusColors.foreground,
+    );
+    final interactiveStatusBadge = widget.editMode
+        ? statusBadge
+        : Semantics(
+            button: true,
+            label:
+                '${subject.status.label}. Tocá para cambiar el estado de ${subject.name}.',
+            child: InkWell(
+              key: ValueKey('cycle-${subject.code}'),
+              borderRadius: BorderRadius.circular(999),
+              onTap: widget.onCycle,
+              child: statusBadge,
+            ),
+          );
     final card = Card(
       margin: EdgeInsets.zero,
       color: cardFill,
@@ -93,23 +140,10 @@ class _SubjectCardState extends State<SubjectCard> {
                             background: _neutralBadgeBackground,
                             border: _neutralBadgeBorder,
                           ),
+                          interactiveStatusBadge,
                           _Badge(
-                            key: ValueKey('status-badge-${subject.code}'),
-                            label: subject.status.label,
-                            foreground: statusColors.foreground,
-                            background: statusColors.background,
-                            border: statusColors.foreground,
-                          ),
-                          _Badge(
-                            key: ValueKey('level-badge-${subject.code}'),
-                            label: subject.degreeLevel.label,
-                            foreground: _neutralBadgeForeground,
-                            background: _neutralBadgeBackground,
-                            border: _neutralBadgeBorder,
-                          ),
-                          _Badge(
-                            key: ValueKey('term-badge-${subject.code}'),
-                            label: subject.term,
+                            key: ValueKey('year-badge-${subject.code}'),
+                            label: formatSubjectYearChip(subject),
                             foreground: _neutralBadgeForeground,
                             background: _neutralBadgeBackground,
                             border: _neutralBadgeBorder,
@@ -120,13 +154,15 @@ class _SubjectCardState extends State<SubjectCard> {
                       // Altura fija para que las tarjetas colapsadas midan lo
                       // mismo con o sin el botón de correlativas.
                       ConstrainedBox(
-                        constraints: const BoxConstraints(minHeight: 28),
+                        constraints: const BoxConstraints(minHeight: 24),
                         child: Align(
                           alignment: Alignment.centerLeft,
                           child: Text(
                             subject.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
                             style: theme.textTheme.titleMedium?.copyWith(
-                              fontSize: 17,
+                              fontSize: 16,
                               fontWeight: FontWeight.w700,
                               height: 1.2,
                             ),
@@ -166,7 +202,7 @@ class _SubjectCardState extends State<SubjectCard> {
                       ),
                       iconSize: 26,
                       icon: Icon(
-                        allApproved ? Icons.lock_open : Icons.lock_outline,
+                        Icons.account_tree_outlined,
                         color: allApproved
                             ? _lockApprovedForeground
                             : _lockPendingForeground,
@@ -174,8 +210,8 @@ class _SubjectCardState extends State<SubjectCard> {
                     ),
                   )
                 else
-                  // Reserva el mismo ancho que ocupa el candado para que
-                  // todas las tarjetas colapsadas midan lo mismo.
+                  // Reserva el mismo ancho que ocupa el botón de correlativas
+                  // para que todas las tarjetas colapsadas midan lo mismo.
                   const SizedBox(width: 54),
               ],
             ),
@@ -216,24 +252,7 @@ class _SubjectCardState extends State<SubjectCard> {
       ),
     );
 
-    if (widget.editMode) {
-      return card;
-    }
-
-    return Semantics(
-      button: true,
-      label:
-          '${subject.name}. ${subject.status.label}. Tocá para cambiar el estado.',
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          key: ValueKey('cycle-${subject.code}'),
-          borderRadius: BorderRadius.circular(16),
-          onTap: widget.onCycle,
-          child: card,
-        ),
-      ),
-    );
+    return card;
   }
 }
 

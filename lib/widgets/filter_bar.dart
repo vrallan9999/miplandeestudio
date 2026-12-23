@@ -19,7 +19,7 @@ class FilterBar extends StatelessWidget {
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 1120),
           child: Wrap(
-            spacing: 8,
+            spacing: 6,
             runSpacing: 6,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
@@ -112,7 +112,8 @@ class _CheckboxDropdown<T> extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
     return MenuAnchor(
       style: MenuStyle(
         backgroundColor: WidgetStatePropertyAll(scheme.surface),
@@ -141,11 +142,15 @@ class _CheckboxDropdown<T> extends StatelessWidget {
           onPressed: () =>
               controller.isOpen ? controller.close() : controller.open(),
           style: OutlinedButton.styleFrom(
-            minimumSize: const Size(0, 38),
-            padding: const EdgeInsets.symmetric(horizontal: 12),
+            minimumSize: const Size(0, 36),
+            padding: const EdgeInsets.symmetric(horizontal: 8),
             visualDensity: VisualDensity.compact,
             tapTargetSize: MaterialTapTargetSize.shrinkWrap,
             foregroundColor: const Color(0xFF101418),
+            textStyle: theme.textTheme.labelLarge?.copyWith(
+              fontSize: 13,
+              fontWeight: FontWeight.w400,
+            ),
             side: const BorderSide(color: Color(0xFF101418), width: 1.4),
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(20),
@@ -154,20 +159,22 @@ class _CheckboxDropdown<T> extends StatelessWidget {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text(label),
-              const SizedBox(width: 6),
+              Text(label, maxLines: 1, softWrap: false),
+              const SizedBox(width: 4),
               Text(
                 allSelected ? 'Todos' : '$selectedCount/${options.length}',
+                maxLines: 1,
+                softWrap: false,
                 style: TextStyle(
                   color: allSelected ? scheme.primary : const Color(0xFF44505E),
-                  fontSize: 13,
+                  fontSize: 12,
                   fontWeight: FontWeight.w400,
                 ),
               ),
               const SizedBox(width: 2),
               Icon(
                 controller.isOpen ? Icons.arrow_drop_up : Icons.arrow_drop_down,
-                size: 20,
+                size: 18,
               ),
             ],
           ),
