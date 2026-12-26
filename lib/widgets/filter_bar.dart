@@ -10,8 +10,9 @@ class FilterBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final provider = context.watch<SubjectProvider>();
+    final types = provider.availableTypes;
     final levels = provider.availableLevels;
-    final years = provider.availableYears;
+    final yearPeriods = provider.availableYearPeriods;
     return Padding(
       padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
       child: Align(
@@ -19,15 +20,31 @@ class FilterBar extends StatelessWidget {
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 1120),
           child: Wrap(
-            spacing: 6,
+            spacing: 4,
             runSpacing: 6,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
+              _CheckboxDropdown<SubjectType>(
+                buttonKey: const ValueKey('type-dropdown-button'),
+                indicatorKey: const ValueKey('type-filter-active-indicator'),
+                label: 'Tipo',
+                allSelected: provider.allTypesSelected,
+                options: [
+                  for (final type in types)
+                    _DropdownOption(
+                      value: type,
+                      label: type.label,
+                      selected: provider.isTypeSelected(type),
+                      key: ValueKey('type-option-${type.name}'),
+                    ),
+                ],
+                onToggle: provider.toggleType,
+              ),
               _CheckboxDropdown<DegreeLevel>(
                 buttonKey: const ValueKey('level-dropdown-button'),
+                indicatorKey: const ValueKey('level-filter-active-indicator'),
                 label: 'Nivel',
                 allSelected: provider.allLevelsSelected,
-                selectedCount: provider.selectedLevels.length,
                 options: [
                   for (final level in levels)
                     _DropdownOption(
@@ -39,27 +56,29 @@ class FilterBar extends StatelessWidget {
                 ],
                 onToggle: provider.toggleLevel,
               ),
-              _CheckboxDropdown<String>(
-                buttonKey: const ValueKey('year-dropdown-button'),
-                label: 'Año',
-                allSelected: provider.allYearsSelected,
-                selectedCount: provider.selectedYears.length,
+              _CheckboxDropdown<SubjectYearPeriod>(
+                buttonKey: const ValueKey('year-period-dropdown-button'),
+                indicatorKey: const ValueKey(
+                  'year-period-filter-active-indicator',
+                ),
+                label: 'Año y Periodo',
+                allSelected: provider.allYearPeriodsSelected,
                 options: [
-                  for (final year in years)
+                  for (final option in yearPeriods)
                     _DropdownOption(
-                      value: year,
-                      label: formatSubjectYearLabel(year),
-                      selected: provider.isYearSelected(year),
-                      key: ValueKey('year-option-$year'),
+                      value: option,
+                      label: option.label,
+                      selected: provider.isYearPeriodSelected(option),
+                      key: ValueKey(_yearPeriodOptionKey(option)),
                     ),
                 ],
-                onToggle: provider.toggleYear,
+                onToggle: provider.toggleYearPeriod,
               ),
               _CheckboxDropdown<SubjectFilter>(
                 buttonKey: const ValueKey('status-dropdown-button'),
+                indicatorKey: const ValueKey('status-filter-active-indicator'),
                 label: 'Estado',
                 allSelected: provider.allStatusFiltersSelected,
-                selectedCount: provider.selectedStatusFilters.length,
                 options: [
                   for (final filter in statusFilterOptions)
                     _DropdownOption(
@@ -79,6 +98,15 @@ class FilterBar extends StatelessWidget {
   }
 }
 
+String _yearPeriodOptionKey(SubjectYearPeriod option) {
+  if (option.year.isEmpty && option.period.isEmpty) {
+    return 'year-period-option-sin-ano-periodo';
+  }
+  final year = option.year.isEmpty ? 'sin-ano' : option.year;
+  final period = option.period.isEmpty ? 'sin-periodo' : option.period;
+  return 'year-period-option-$year-$period';
+}
+
 class _DropdownOption<T> {
   const _DropdownOption({
     required this.value,
@@ -96,17 +124,17 @@ class _DropdownOption<T> {
 class _CheckboxDropdown<T> extends StatelessWidget {
   const _CheckboxDropdown({
     required this.buttonKey,
+    required this.indicatorKey,
     required this.label,
     required this.allSelected,
-    required this.selectedCount,
     required this.options,
     required this.onToggle,
   });
 
   final Key buttonKey;
+  final Key indicatorKey;
   final String label;
   final bool allSelected;
-  final int selectedCount;
   final List<_DropdownOption<T>> options;
   final ValueChanged<T> onToggle;
 
@@ -143,7 +171,7 @@ class _CheckboxDropdown<T> extends StatelessWidget {
               controller.isOpen ? controller.close() : controller.open(),
           style: OutlinedButton.styleFrom(
             minimumSize: const Size(0, 36),
-            padding: const EdgeInsets.symmetric(horizontal: 8),
+            padding: const EdgeInsets.symmetric(horizontal: 6),
             visualDensity: VisualDensity.compact,
             tapTargetSize: MaterialTapTargetSize.shrinkWrap,
             foregroundColor: const Color(0xFF101418),
@@ -160,21 +188,23 @@ class _CheckboxDropdown<T> extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               Text(label, maxLines: 1, softWrap: false),
-              const SizedBox(width: 4),
-              Text(
-                allSelected ? 'Todos' : '$selectedCount/${options.length}',
-                maxLines: 1,
-                softWrap: false,
-                style: TextStyle(
-                  color: allSelected ? scheme.primary : const Color(0xFF44505E),
-                  fontSize: 12,
-                  fontWeight: FontWeight.w400,
+              if (!allSelected)
+                Padding(
+                  padding: const EdgeInsets.only(left: 4),
+                  child: Container(
+                    key: indicatorKey,
+                    width: 5,
+                    height: 5,
+                    decoration: BoxDecoration(
+                      color: scheme.primary,
+                      shape: BoxShape.circle,
+                    ),
+                  ),
                 ),
-              ),
-              const SizedBox(width: 2),
+              const SizedBox(width: 1),
               Icon(
                 controller.isOpen ? Icons.arrow_drop_up : Icons.arrow_drop_down,
-                size: 18,
+                size: 16,
               ),
             ],
           ),

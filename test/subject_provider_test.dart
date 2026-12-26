@@ -178,6 +178,28 @@ void main() {
     expect(onlyYear.year, '1');
     expect(onlyYear.period, '');
 
+    expect(parsePeriodKey('Primer Cuatrimestre'), '1');
+    expect(parsePeriodKey('Segundo Cuatrimestre'), '2');
+    expect(parsePeriodKey('Tercer Cuatrimestre'), '3');
+    expect(parsePeriodKey('Cuarto Cuatrimestre'), '4');
+    expect(parsePeriodKey('Quinto Cuatrimestre'), '5');
+    expect(parsePeriodKey('Sexto Cuatrimestre'), '6');
+    expect(parsePeriodKey('Séptimo Cuatrimestre'), '7');
+    expect(parsePeriodKey('Octavo Cuatrimestre'), '8');
+    expect(parsePeriodKey('Noveno Cuatrimestre'), '9');
+    expect(parsePeriodKey('Décimo Cuatrimestre'), '10');
+    expect(parsePeriodKey('3er Cuatrimestre'), '3');
+    expect(parsePeriodKey('10mo Cuatrimestre'), '10');
+    expect(formatSubjectPeriodName('3'), 'Tercer Cuatrimestre');
+    expect(formatSubjectPeriodName('10'), 'Décimo Cuatrimestre');
+    expect(formatSubjectPeriodLabel('1'), '1º Cuatrimestre');
+    expect(formatSubjectPeriodLabel('3'), '3º Cuatrimestre');
+    expect(formatSubjectPeriodLabel('10mo Cuatrimestre'), '10º Cuatrimestre');
+    expect(formatSubjectPeriodLabel(''), 'Sin periodo');
+    expect(parseSubjectTerm('Tercer Cuatrimestre').period, '3');
+    expect(parseSubjectTerm('Año 2 · Décimo Cuatrimestre').year, '2');
+    expect(parseSubjectTerm('Año 2 · Décimo Cuatrimestre').period, '10');
+
     expect(SubjectStatus.parse('en_curso'), SubjectStatus.enCurso);
     expect(SubjectStatus.parse('aprobado'), SubjectStatus.aprobado);
     expect(SubjectStatus.parse('cursando'), SubjectStatus.enCurso);
@@ -186,6 +208,46 @@ void main() {
     expect(SubjectStatus.parse('promocionado'), SubjectStatus.aprobado);
     expect(SubjectStatus.enCurso.label, 'Cursando');
     expect(SubjectStatus.aprobado.label, 'Promocionado');
+  });
+
+  test('ordena periodos textuales del 1 al 10 y deja sin periodo al final', () {
+    Subject make(String code, String term) => Subject(
+      id: code,
+      code: code,
+      name: code,
+      term: term,
+      status: SubjectStatus.pendiente,
+      degreeLevel: DegreeLevel.pregrado,
+    );
+    final ordered = sortSubjectsByTerm([
+      make('SIN', ''),
+      make('C10', 'Décimo Cuatrimestre'),
+      make('C4', 'Cuarto Cuatrimestre'),
+      make('C1', 'Primer Cuatrimestre'),
+      make('C3', 'Tercer Cuatrimestre'),
+      make('C2', 'Segundo Cuatrimestre'),
+      make('C10B', '10° Cuatrimestre'),
+      make('C9', 'Noveno Cuatrimestre'),
+      make('C5', 'Quinto Cuatrimestre'),
+      make('C6', 'Sexto Cuatrimestre'),
+      make('C7', 'Séptimo Cuatrimestre'),
+      make('C8', 'Octavo Cuatrimestre'),
+    ]);
+
+    expect(ordered.map((subject) => subject.code), [
+      'C1',
+      'C2',
+      'C3',
+      'C4',
+      'C5',
+      'C6',
+      'C7',
+      'C8',
+      'C9',
+      'C10',
+      'C10B',
+      'SIN',
+    ]);
   });
 
   test('detecta ciclos entre correlativas', () {
@@ -228,6 +290,41 @@ void main() {
     );
     expect(enabled, isNull);
     expect(fisicaUno.status, SubjectStatus.enCurso);
+  });
+
+  test('setStatus asigna un estado explícito y respeta correlativas', () async {
+    final provider = SubjectProvider(MemorySubjectStorage());
+    await provider.load();
+
+    // FIS101 está habilitada: puede pasar directo a Promocionado sin pasar
+    // por Cursando.
+    expect(provider.setStatus('seed-fis101', SubjectStatus.aprobado), isNull);
+    expect(
+      provider.subjects
+          .firstWhere((subject) => subject.code == 'FIS101')
+          .status,
+      SubjectStatus.aprobado,
+    );
+
+    // FIS201 sigue bloqueada y no puede pasar a Cursando.
+    final blocked = provider.setStatus('seed-fis201', SubjectStatus.enCurso);
+    expect(blocked, contains('falta aprobar'));
+    expect(
+      provider.subjects
+          .firstWhere((subject) => subject.code == 'FIS201')
+          .status,
+      SubjectStatus.pendiente,
+    );
+
+    // Volver directo a Pendiente funciona y revierte dependientes.
+    final reverted = provider.setStatus('seed-mat101', SubjectStatus.pendiente);
+    expect(reverted, contains('Matemática II'));
+    expect(
+      provider.subjects
+          .firstWhere((subject) => subject.code == 'MAT102')
+          .status,
+      SubjectStatus.pendiente,
+    );
   });
 
   test(
@@ -298,12 +395,18 @@ void main() {
     expect(provider.countFor(SubjectFilter.aprobadas), 2);
     expect(provider.countFor(SubjectFilter.enCurso), 1);
     expect(provider.countFor(SubjectFilter.pendientes), 3);
+    expect(provider.availableTypes, [
+      SubjectType.obligatoria,
+      SubjectType.optativa,
+    ]);
     expect(provider.availableLevels, [
       DegreeLevel.pregrado,
       DegreeLevel.licenciatura,
-      DegreeLevel.optativas,
     ]);
-    expect(provider.availableYears, ['1']);
+    expect(provider.availableYearPeriods.map((option) => option.key), [
+      '1|1',
+      '1|2',
+    ]);
 
     provider.cycleStatus('seed-fis101');
     expect(provider.countFor(SubjectFilter.habilitadas), 1);
@@ -325,7 +428,212 @@ void main() {
   });
 
   test(
-    'Nivel, Año y Estado se combinan con intersección y contadores del cruce',
+    'ordena obligatorias por Año y Periodo y deja las optativas al final',
+    () {
+      Subject make(
+        String code,
+        String term, {
+        DegreeLevel level = DegreeLevel.pregrado,
+      }) => Subject(
+        id: code,
+        code: code,
+        name: code,
+        term: term,
+        status: SubjectStatus.pendiente,
+        degreeLevel: level,
+      );
+
+      final ordered = sortSubjectsByTerm([
+        make('OPT1', 'Año 1 · Periodo 1', level: DegreeLevel.optativas),
+        make('OBL2', 'Año 2 · Periodo 1'),
+        make('OPTSIN', '', level: DegreeLevel.optativas),
+        make('OBL1B', 'Año 1 · Periodo 2'),
+        make('OBL1A', 'Año 1 · Periodo 1'),
+      ]);
+
+      expect(ordered.map((subject) => subject.code), [
+        'OBL1A',
+        'OBL1B',
+        'OBL2',
+        'OPT1',
+        'OPTSIN',
+      ]);
+    },
+  );
+
+  test('Tipo, Nivel, Año y Estado se combinan con AND respetando optativas sin datos', () async {
+    Subject make(
+      String code,
+      String term,
+      DegreeLevel level,
+      SubjectStatus status,
+    ) => Subject(
+      id: code,
+      code: code,
+      name: code,
+      term: term,
+      status: status,
+      degreeLevel: level,
+    );
+
+    final storage = MemorySubjectStorage()
+      ..stored = [
+        make(
+          'P1A',
+          'Año 1 · Periodo 1',
+          DegreeLevel.pregrado,
+          SubjectStatus.aprobado,
+        ),
+        make(
+          'L1C',
+          'Año 1 · Periodo 2',
+          DegreeLevel.licenciatura,
+          SubjectStatus.enCurso,
+        ),
+        make(
+          'O2P',
+          'Año 2 · Periodo 1',
+          DegreeLevel.optativas,
+          SubjectStatus.pendiente,
+        ),
+        make(
+          'P3P',
+          'Año 3 · Periodo 1',
+          DegreeLevel.pregrado,
+          SubjectStatus.pendiente,
+        ),
+        make(
+          'L10P',
+          'Año 10 · Periodo 1',
+          DegreeLevel.licenciatura,
+          SubjectStatus.pendiente,
+        ),
+        make('OSIN', '', DegreeLevel.optativas, SubjectStatus.pendiente),
+      ];
+    final provider = SubjectProvider(storage);
+    await provider.load();
+
+    // Combinaciones de Año y Periodo ordenadas cronológicamente y con
+    // "Sin año/periodo" al final.
+    expect(provider.availableYearPeriods.map((option) => option.label), [
+      '1º Año - 1º Cuatrimestre',
+      '1º Año - 2º Cuatrimestre',
+      '2º Año - 1º Cuatrimestre',
+      '3º Año - 1º Cuatrimestre',
+      '10º Año - 1º Cuatrimestre',
+      'Sin año/periodo',
+    ]);
+    expect(formatSubjectYearLabel('1'), '1º Año');
+    expect(formatSubjectYearLabel(''), 'Sin año');
+    expect(
+      formatSubjectYearPeriodLabel(year: '2', period: '3'),
+      '2º Año - 3º Cuatrimestre',
+    );
+    expect(
+      formatSubjectYearPeriodLabel(year: '', period: ''),
+      'Sin año/periodo',
+    );
+    expect(provider.allTypesSelected, isTrue);
+    expect(provider.allLevelsSelected, isTrue);
+    expect(provider.allYearPeriodsSelected, isTrue);
+
+    // Por defecto las optativas sin Año, Periodo ni Nivel fijo siguen
+    // visibles y siempre quedan al final del orden.
+    expect(provider.visibleSubjects.map((subject) => subject.code), [
+      'P1A',
+      'L1C',
+      'P3P',
+      'L10P',
+      'O2P',
+      'OSIN',
+    ]);
+
+    // Acotar Tipo a Obligatoria oculta todas las optativas.
+    provider.toggleType(SubjectType.optativa);
+    expect(provider.selectedTypes, {SubjectType.obligatoria});
+    expect(provider.visibleSubjects.map((subject) => subject.code), [
+      'P1A',
+      'L1C',
+      'P3P',
+      'L10P',
+    ]);
+    provider.toggleType(SubjectType.optativa);
+    expect(provider.allTypesSelected, isTrue);
+
+    // Acotar Nivel a Pregrado oculta licenciatura y también las optativas
+    // porque el filtro de Nivel sí está restringiendo.
+    provider.toggleLevel(DegreeLevel.licenciatura);
+    expect(provider.selectedLevels, {DegreeLevel.pregrado});
+    expect(provider.visibleSubjects.map((subject) => subject.code), [
+      'P1A',
+      'P3P',
+    ]);
+    provider.toggleLevel(DegreeLevel.licenciatura);
+    expect(provider.allLevelsSelected, isTrue);
+    expect(provider.visibleSubjects, hasLength(6));
+
+    // Excluir Año 2 - Periodo 1 mantiene visible la optativa sin año/periodo
+    // porque esa casilla sigue marcada.
+    const year2Period1 = SubjectYearPeriod(year: '2', period: '1');
+    const withoutYearOrPeriod = SubjectYearPeriod(year: '', period: '');
+    provider.toggleYearPeriod(year2Period1);
+    expect(provider.visibleSubjects.map((subject) => subject.code), [
+      'P1A',
+      'L1C',
+      'P3P',
+      'L10P',
+      'OSIN',
+    ]);
+    provider.toggleYearPeriod(year2Period1);
+    provider.toggleYearPeriod(withoutYearOrPeriod);
+    expect(provider.visibleSubjects.map((subject) => subject.code), [
+      'P1A',
+      'L1C',
+      'P3P',
+      'L10P',
+      'O2P',
+    ]);
+    provider.toggleYearPeriod(withoutYearOrPeriod);
+    expect(provider.allYearPeriodsSelected, isTrue);
+
+    // Tipo, Nivel y Año/Periodo se intersecan en AND.
+    provider.toggleType(SubjectType.optativa);
+    provider.toggleLevel(DegreeLevel.licenciatura);
+    expect(provider.visibleSubjects.map((subject) => subject.code), [
+      'P1A',
+      'P3P',
+    ]);
+    expect(provider.countFor(SubjectFilter.aprobadas), 1);
+    expect(provider.countFor(SubjectFilter.pendientes), 1);
+
+    // Un estado restringido continúa aplicándose en AND.
+    provider.toggleStatusFilter(SubjectFilter.aprobadas);
+    expect(
+      provider.selectedStatusFilters,
+      isNot(contains(SubjectFilter.aprobadas)),
+    );
+    expect(provider.visibleSubjects.map((subject) => subject.code), ['P3P']);
+    provider.toggleStatusFilter(SubjectFilter.aprobadas);
+    expect(provider.allStatusFiltersSelected, isTrue);
+
+    // Volver a marcar todo restaura todas las materias.
+    provider.toggleType(SubjectType.optativa);
+    provider.toggleLevel(DegreeLevel.licenciatura);
+    expect(provider.allTypesSelected, isTrue);
+    expect(provider.allLevelsSelected, isTrue);
+    expect(provider.visibleSubjects, hasLength(6));
+
+    // Filtrar solo Optativas respeta Tipo y mantiene las que no tienen datos.
+    provider.toggleType(SubjectType.obligatoria);
+    expect(provider.selectedTypes, {SubjectType.optativa});
+    expect(provider.visibleSubjects.map((subject) => subject.code), [
+      'O2P',
+      'OSIN',
+    ]);
+  });
+
+  test(
+    'Año y Periodo combinados se ordenan, incluyen sin datos y combinan en AND',
     () async {
       Subject make(
         String code,
@@ -344,106 +652,138 @@ void main() {
       final storage = MemorySubjectStorage()
         ..stored = [
           make(
-            'P1A',
+            'P1',
             'Año 1 · Periodo 1',
             DegreeLevel.pregrado,
             SubjectStatus.aprobado,
           ),
           make(
-            'L1C',
+            'P2',
             'Año 1 · Periodo 2',
-            DegreeLevel.licenciatura,
+            DegreeLevel.pregrado,
             SubjectStatus.enCurso,
           ),
           make(
-            'O2P',
-            'Año 2 · Periodo 1',
-            DegreeLevel.optativas,
-            SubjectStatus.pendiente,
-          ),
-          make(
-            'P3P',
-            'Año 3 · Periodo 1',
-            DegreeLevel.pregrado,
-            SubjectStatus.pendiente,
-          ),
-          make(
-            'L10P',
-            'Año 10 · Periodo 1',
+            'P3',
+            'Año 2 · Tercer Cuatrimestre',
             DegreeLevel.licenciatura,
             SubjectStatus.pendiente,
           ),
+          make(
+            'P4',
+            'Año 2 · Periodo 4',
+            DegreeLevel.licenciatura,
+            SubjectStatus.pendiente,
+          ),
+          make(
+            'P10',
+            'Año 5 · Décimo Cuatrimestre',
+            DegreeLevel.pregrado,
+            SubjectStatus.pendiente,
+          ),
+          make('NO', '', DegreeLevel.optativas, SubjectStatus.pendiente),
         ];
       final provider = SubjectProvider(storage);
       await provider.load();
 
-      // Años ordenados numéricamente (10 va después de 3).
-      expect(provider.availableYears, ['1', '2', '3', '10']);
-      expect(formatSubjectYearLabel('1'), '1º Año');
-      expect(formatSubjectYearLabel(''), 'Sin año');
-      expect(provider.allLevelsSelected, isTrue);
-      expect(provider.allYearsSelected, isTrue);
+      expect(provider.availableYearPeriods.map((option) => option.label), [
+        '1º Año - 1º Cuatrimestre',
+        '1º Año - 2º Cuatrimestre',
+        '2º Año - 3º Cuatrimestre',
+        '2º Año - 4º Cuatrimestre',
+        '5º Año - 10º Cuatrimestre',
+        'Sin año/periodo',
+      ]);
+      expect(provider.allYearPeriodsSelected, isTrue);
+      expect(provider.visibleSubjects.map((subject) => subject.code), [
+        'P1',
+        'P2',
+        'P3',
+        'P4',
+        'P10',
+        'NO',
+      ]);
 
-      // Excluir Licenciatura deja Pregrado + Optativas.
+      // Excluir Año 2 - Periodo 3 lo quita del cruce y de los contadores.
+      const year2Period3 = SubjectYearPeriod(year: '2', period: '3');
+      provider.toggleYearPeriod(year2Period3);
+      expect(provider.selectedYearPeriods, isNot(contains(year2Period3)));
+      expect(provider.selectedYearPeriods, hasLength(5));
+      expect(provider.visibleSubjects.map((subject) => subject.code), [
+        'P1',
+        'P2',
+        'P4',
+        'P10',
+        'NO',
+      ]);
+      expect(provider.countFor(SubjectFilter.pendientes), 3);
+
+      // Se interseca con Nivel, Año/Periodo y Estado. Al restringir Nivel
+      // también se excluyen las optativas sin nivel fijo.
       provider.toggleLevel(DegreeLevel.licenciatura);
-      expect(provider.selectedLevels, [
-        DegreeLevel.pregrado,
-        DegreeLevel.optativas,
-      ]);
       expect(provider.visibleSubjects.map((subject) => subject.code), [
-        'P1A',
-        'O2P',
-        'P3P',
+        'P1',
+        'P2',
+        'P10',
       ]);
-      expect(provider.countFor(SubjectFilter.aprobadas), 1);
-      expect(provider.countFor(SubjectFilter.enCurso), 0);
-      expect(provider.countFor(SubjectFilter.pendientes), 2);
-
-      // Excluir Año 2 interseca con el nivel elegido.
-      provider.toggleYear('2');
-      expect(provider.visibleSubjects.map((subject) => subject.code), [
-        'P1A',
-        'P3P',
-      ]);
-      expect(provider.countFor(SubjectFilter.pendientes), 1);
-      expect(provider.countFor(SubjectFilter.aprobadas), 1);
-
-      // El estado se interseca con Nivel + Año como selección múltiple.
-      expect(provider.allStatusFiltersSelected, isTrue);
       provider.toggleStatusFilter(SubjectFilter.habilitadas);
       provider.toggleStatusFilter(SubjectFilter.pendientes);
-      provider.toggleStatusFilter(SubjectFilter.enCurso);
-      expect(provider.selectedStatusFilters, {SubjectFilter.aprobadas});
-      expect(provider.visibleSubjects.map((subject) => subject.code), ['P1A']);
-      provider.toggleStatusFilter(SubjectFilter.aprobadas);
-      expect(provider.selectedStatusFilters, isEmpty);
+      expect(provider.visibleSubjects.map((subject) => subject.code), [
+        'P1',
+        'P2',
+      ]);
+
+      // Excluir las dos combinaciones de Año 1 oculta P1 y P2, que quedan en
+      // el plan aunque no coincidan con el filtro.
+      const year1Period1 = SubjectYearPeriod(year: '1', period: '1');
+      const year1Period2 = SubjectYearPeriod(year: '1', period: '2');
+      provider.toggleYearPeriod(year1Period1);
+      provider.toggleYearPeriod(year1Period2);
       expect(provider.visibleSubjects, isEmpty);
-      for (final filter in statusFilterOptions) {
-        provider.toggleStatusFilter(filter);
-      }
-      expect(provider.allStatusFiltersSelected, isTrue);
-      expect(provider.visibleSubjects.map((subject) => subject.code), [
-        'P1A',
-        'P3P',
-      ]);
-
-      // Volver a marcar todo restaura todas las materias.
-      provider.toggleLevel(DegreeLevel.licenciatura);
-      provider.toggleYear('2');
-      expect(provider.allLevelsSelected, isTrue);
-      expect(provider.allYearsSelected, isTrue);
-      expect(provider.visibleSubjects, hasLength(5));
-
-      // Con dos estados marcados se muestran ambas categorías.
+      provider.toggleYearPeriod(year1Period1);
+      provider.toggleYearPeriod(year1Period2);
       provider.toggleStatusFilter(SubjectFilter.habilitadas);
       provider.toggleStatusFilter(SubjectFilter.pendientes);
-      expect(provider.selectedStatusFilters, {
-        SubjectFilter.enCurso,
-        SubjectFilter.aprobadas,
-      });
       expect(provider.visibleSubjects.map((subject) => subject.code), [
-        'P1A',
-        'L1C',
+        'P1',
+        'P2',
+        'P10',
+      ]);
+
+      // Excluir las combinaciones de los periodos 1 y 10 deja P2; para el
+      // Nivel Licenciatura solo queda P2 (P4 ya estaba excluida).
+      const year5Period10 = SubjectYearPeriod(year: '5', period: '10');
+      provider.toggleYearPeriod(year1Period1);
+      provider.toggleYearPeriod(year5Period10);
+      expect(provider.visibleSubjects.map((subject) => subject.code), ['P2']);
+      provider.toggleYearPeriod(year1Period2);
+      expect(provider.visibleSubjects, isEmpty);
+      provider.toggleYearPeriod(const SubjectYearPeriod(year: '', period: ''));
+      expect(provider.visibleSubjects, isEmpty);
+
+      // Volver a marcar todas las combinaciones restaura la vista.
+      for (final option in provider.availableYearPeriods) {
+        if (!provider.isYearPeriodSelected(option)) {
+          provider.toggleYearPeriod(option);
+        }
+      }
+      expect(provider.allYearPeriodsSelected, isTrue);
+      expect(provider.visibleSubjects.map((subject) => subject.code), [
+        'P1',
+        'P2',
+        'P10',
+      ]);
+
+      // Al quitar la restricción de Nivel vuelve la optativa sin periodo.
+      provider.toggleLevel(DegreeLevel.licenciatura);
+      expect(provider.allLevelsSelected, isTrue);
+      expect(provider.visibleSubjects.map((subject) => subject.code), [
+        'P1',
+        'P2',
+        'P3',
+        'P4',
+        'P10',
+        'NO',
       ]);
     },
   );

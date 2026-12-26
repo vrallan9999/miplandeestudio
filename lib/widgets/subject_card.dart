@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:miplanestudio/models/prerequisite_rules.dart';
 import 'package:miplanestudio/models/subject.dart';
+import 'package:miplanestudio/widgets/subject_name_callout.dart';
 
 const _neutralBadgeForeground = Color(0xFF44505E);
 const _neutralBadgeBackground = Color(0xFFF1F3F6);
@@ -15,6 +16,8 @@ const _prerequisiteApprovedBorder = Color(0xFFCBD5E1);
 const _prerequisitePendingForeground = Color(0xFF64748B);
 const _prerequisitePendingBackground = Color(0xFFF1F5F9);
 const _prerequisitePendingBorder = Color(0xFFE2E8F0);
+const _prerequisiteApprovedIcon = Color(0xFF085C32);
+const _prerequisitePendingIcon = Color(0xFF8E1212);
 
 const _deleteDangerForeground = Color(0xFF8E1212);
 const _lockApprovedForeground = Color(0xFF085C32);
@@ -55,7 +58,7 @@ class SubjectCard extends StatefulWidget {
     required this.evaluation,
     required this.prerequisites,
     required this.editMode,
-    this.onCycle,
+    this.onStatusChanged,
     this.onEdit,
     this.onPrerequisites,
     this.onDelete,
@@ -65,7 +68,7 @@ class SubjectCard extends StatefulWidget {
   final EnrollmentEvaluation evaluation;
   final List<PrerequisiteStatus> prerequisites;
   final bool editMode;
-  final VoidCallback? onCycle;
+  final ValueChanged<SubjectStatus>? onStatusChanged;
   final VoidCallback? onEdit;
   final VoidCallback? onPrerequisites;
   final VoidCallback? onDelete;
@@ -76,6 +79,59 @@ class SubjectCard extends StatefulWidget {
 
 class _SubjectCardState extends State<SubjectCard> {
   bool _expanded = false;
+  final GlobalKey _titleKey = GlobalKey();
+
+  @override
+  void dispose() {
+    SubjectNameCallout.dismissForCode(widget.subject.code);
+    super.dispose();
+  }
+
+  void _showFullName() {
+    final anchorContext = _titleKey.currentContext;
+    if (anchorContext == null) {
+      return;
+    }
+    SubjectNameCallout.show(
+      anchorContext: anchorContext,
+      code: widget.subject.code,
+      name: widget.subject.name,
+    );
+  }
+
+  Future<void> _chooseStatus() async {
+    final selected = await showDialog<SubjectStatus>(
+      context: context,
+      builder: (dialogContext) {
+        return SimpleDialog(
+          title: const Text('Elegir estado'),
+          children: [
+            for (final status in SubjectStatus.values)
+              SimpleDialogOption(
+                key: ValueKey('subject-status-option-${status.storageValue}'),
+                onPressed: () => Navigator.of(dialogContext).pop(status),
+                child: Row(
+                  children: [
+                    Icon(
+                      status == widget.subject.status
+                          ? Icons.radio_button_checked
+                          : Icons.radio_button_unchecked,
+                      size: 20,
+                    ),
+                    const SizedBox(width: 10),
+                    Text(status.label),
+                  ],
+                ),
+              ),
+          ],
+        );
+      },
+    );
+    if (selected == null || !mounted) {
+      return;
+    }
+    widget.onStatusChanged?.call(selected);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -96,16 +152,16 @@ class _SubjectCardState extends State<SubjectCard> {
       background: statusColors.background,
       border: statusColors.foreground,
     );
-    final interactiveStatusBadge = widget.editMode
+    final interactiveStatusBadge = widget.onStatusChanged == null
         ? statusBadge
         : Semantics(
             button: true,
             label:
-                '${subject.status.label}. Tocá para cambiar el estado de ${subject.name}.',
+                '${subject.status.label}. Tocá para elegir el estado de ${subject.name}.',
             child: InkWell(
               key: ValueKey('cycle-${subject.code}'),
               borderRadius: BorderRadius.circular(999),
-              onTap: widget.onCycle,
+              onTap: _chooseStatus,
               child: statusBadge,
             ),
           );
@@ -157,14 +213,20 @@ class _SubjectCardState extends State<SubjectCard> {
                         constraints: const BoxConstraints(minHeight: 24),
                         child: Align(
                           alignment: Alignment.centerLeft,
-                          child: Text(
-                            subject.name,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.titleMedium?.copyWith(
-                              fontSize: 16,
-                              fontWeight: FontWeight.w700,
-                              height: 1.2,
+                          child: InkWell(
+                            key: _titleKey,
+                            borderRadius: BorderRadius.circular(6),
+                            onTap: _showFullName,
+                            child: Text(
+                              subject.name,
+                              key: ValueKey('subject-title-${subject.code}'),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.titleMedium?.copyWith(
+                                fontSize: 16,
+                                fontWeight: FontWeight.w700,
+                                height: 1.2,
+                              ),
                             ),
                           ),
                         ),
@@ -347,8 +409,10 @@ class _PrerequisiteChip extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           Icon(
-            approved ? Icons.check_circle_outline : Icons.lock_outline,
-            color: foreground,
+            approved ? Icons.check_circle : Icons.lock,
+            color: approved
+                ? _prerequisiteApprovedIcon
+                : _prerequisitePendingIcon,
             size: 12,
           ),
           const SizedBox(width: 3),

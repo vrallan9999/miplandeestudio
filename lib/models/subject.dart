@@ -29,6 +29,16 @@ enum SubjectStatus {
       };
 }
 
+enum SubjectType {
+  obligatoria,
+  optativa;
+
+  String get label => switch (this) {
+    SubjectType.obligatoria => 'Obligatoria',
+    SubjectType.optativa => 'Optativa',
+  };
+}
+
 enum DegreeLevel {
   pregrado,
   licenciatura,
@@ -68,6 +78,11 @@ class Subject {
   final SubjectStatus status;
   final DegreeLevel degreeLevel;
   final List<String> prerequisites;
+
+  bool get isOptative => degreeLevel == DegreeLevel.optativas;
+
+  SubjectType get type =>
+      isOptative ? SubjectType.optativa : SubjectType.obligatoria;
 
   Subject copyWith({
     String? id,
@@ -121,6 +136,7 @@ class Subject {
 }
 
 final RegExp _termNumberPattern = RegExp(r'\d+');
+final RegExp _digitsPattern = RegExp(r'^\d+$');
 final RegExp _yearAfterPattern = RegExp(
   r'(\d+)\s*°?\s*a[ñn]o',
   caseSensitive: false,
@@ -130,13 +146,86 @@ final RegExp _yearBeforePattern = RegExp(
   caseSensitive: false,
 );
 final RegExp _periodAfterPattern = RegExp(
-  r'(\d+)\s*°?\s*(?:periodo|cuatrimestre)',
+  r'(\d+)\s*(?:°|º|er|ro|do|to|mo|vo|no)?\s*(?:periodo|cuatrimestre)',
   caseSensitive: false,
 );
 final RegExp _periodBeforePattern = RegExp(
   r'(?:periodo|cuatrimestre)\s*(\d+)',
   caseSensitive: false,
 );
+final RegExp _periodWordPattern = RegExp(
+  r'\b(primer|primero|segundo|tercer|tercero|cuarto|quinto|sexto|septimo|octavo|noveno|decimo)\s+(?:periodo|cuatrimestre)\b',
+);
+final RegExp _periodWordPresencePattern = RegExp(
+  r'peri[oó]do|cuatrimestre',
+  caseSensitive: false,
+);
+const Map<String, int> _periodWordNumbers = {
+  'primer': 1,
+  'primero': 1,
+  'segundo': 2,
+  'tercer': 3,
+  'tercero': 3,
+  'cuarto': 4,
+  'quinto': 5,
+  'sexto': 6,
+  'septimo': 7,
+  'octavo': 8,
+  'noveno': 9,
+  'decimo': 10,
+};
+const Map<int, String> _subjectPeriodNames = {
+  1: 'Primer Cuatrimestre',
+  2: 'Segundo Cuatrimestre',
+  3: 'Tercer Cuatrimestre',
+  4: 'Cuarto Cuatrimestre',
+  5: 'Quinto Cuatrimestre',
+  6: 'Sexto Cuatrimestre',
+  7: 'Séptimo Cuatrimestre',
+  8: 'Octavo Cuatrimestre',
+  9: 'Noveno Cuatrimestre',
+  10: 'Décimo Cuatrimestre',
+};
+
+String _normalizeTermLookup(String value) {
+  var lower = value.trim().toLowerCase();
+  lower = lower
+      .replaceAll('á', 'a')
+      .replaceAll('é', 'e')
+      .replaceAll('í', 'i')
+      .replaceAll('ó', 'o')
+      .replaceAll('ú', 'u')
+      .replaceAll('ü', 'u');
+  return lower;
+}
+
+String _periodNumberFromText(String term) {
+  final numericMatch =
+      _periodAfterPattern.firstMatch(term) ??
+      _periodBeforePattern.firstMatch(term);
+  if (numericMatch != null) {
+    return numericMatch.group(1)!;
+  }
+  final normalized = _normalizeTermLookup(term);
+  final wordMatch = _periodWordPattern.firstMatch(normalized);
+  if (wordMatch != null) {
+    return _periodWordNumbers[wordMatch.group(1)!]!.toString();
+  }
+  return '';
+}
+
+/// Convierte el valor textual de una columna Periodo ("Primer Cuatrimestre",
+/// "3° Cuatrimestre", "10mo Cuatrimestre" o "3") al número de periodo.
+String parsePeriodKey(String value) {
+  final normalized = value.trim();
+  if (normalized.isEmpty) {
+    return '';
+  }
+  if (_digitsPattern.hasMatch(normalized)) {
+    return normalized;
+  }
+  return _periodNumberFromText(normalized);
+}
 
 /// Ubicación temporal de una materia separada en año y periodo.
 ///
@@ -152,22 +241,16 @@ class SubjectTermParts {
 SubjectTermParts parseSubjectTerm(String term) {
   final yearMatch =
       _yearAfterPattern.firstMatch(term) ?? _yearBeforePattern.firstMatch(term);
-  final periodMatch =
-      _periodAfterPattern.firstMatch(term) ??
-      _periodBeforePattern.firstMatch(term);
 
   final yearNumber = yearMatch?.group(1);
-  final periodNumber = periodMatch?.group(1);
-  final hasPeriodWord = RegExp(
-    r'periodo|cuatrimestre',
-    caseSensitive: false,
-  ).hasMatch(term);
+  final periodNumber = _periodNumberFromText(term);
+  final hasPeriodWord = _periodWordPresencePattern.hasMatch(term);
 
-  if (yearNumber != null || periodNumber != null) {
+  if (yearNumber != null || periodNumber.isNotEmpty) {
     // Los términos antiguos "1° Cuatrimestre" no tenían año explícito:
     // se interpretan como primer año para poder editarlos sin perder datos.
     final year = yearNumber ?? (hasPeriodWord ? '1' : '');
-    return SubjectTermParts(year: year, period: periodNumber ?? '');
+    return SubjectTermParts(year: year, period: periodNumber);
   }
 
   final match = _termNumberPattern.firstMatch(term);
@@ -182,12 +265,51 @@ SubjectTermParts parseSubjectTerm(String term) {
 String subjectYearKey(Subject subject) =>
     parseSubjectTerm(subject.term).year.trim();
 
+/// Periodo de cursada de una materia ("1" ... "10"). Vacío para optativas o
+/// materias sin periodo.
+String subjectPeriodKey(Subject subject) =>
+    parseSubjectTerm(subject.term).period.trim();
+
+/// Nivel fijo de una materia. Las optativas no tienen un nivel fijo y
+/// devuelven null para no quedar atrapadas por el filtro de Nivel cuando no
+/// está restringido.
+DegreeLevel? subjectLevelKey(Subject subject) =>
+    subject.degreeLevel == DegreeLevel.optativas ? null : subject.degreeLevel;
+
 String formatSubjectYearLabel(String year) {
   final normalized = year.trim();
   if (normalized.isEmpty) {
     return 'Sin año';
   }
   return '$normalizedº Año';
+}
+
+/// Nombre de un periodo con el mismo formato que usa el Excel:
+/// "Primer Cuatrimestre" ... "Décimo Cuatrimestre".
+String formatSubjectPeriodName(String period) {
+  final normalized = period.trim();
+  if (normalized.isEmpty) {
+    return '';
+  }
+  final number = int.tryParse(normalized);
+  if (number != null) {
+    return _subjectPeriodNames[number] ?? normalized;
+  }
+  final parsed = int.tryParse(parsePeriodKey(normalized));
+  if (parsed != null) {
+    return _subjectPeriodNames[parsed] ?? normalized;
+  }
+  return normalized;
+}
+
+/// Etiqueta legible del periodo para filtros y diálogos.
+String formatSubjectPeriodLabel(String period) {
+  final normalized = period.trim();
+  if (normalized.isEmpty) {
+    return 'Sin periodo';
+  }
+  final number = int.tryParse(parsePeriodKey(normalized))?.toString();
+  return '${number ?? normalized}º Cuatrimestre';
 }
 
 /// Ordena años numéricamente (1, 2, 3, 10) y deja al final los no numéricos
@@ -211,6 +333,10 @@ int compareSubjectYears(String a, String b) {
   }
   return a.compareTo(b);
 }
+
+/// Ordena periodos numéricamente (1 ... 10) y deja al final los vacíos o sin
+/// periodo.
+int compareSubjectPeriods(String a, String b) => compareSubjectYears(a, b);
 
 String formatSubjectTerm({required String year, required String period}) {
   final normalizedYear = year.trim();
@@ -256,6 +382,11 @@ List<Subject> sortSubjectsByTerm(List<Subject> subjects) {
       (origin: index, subject: subjects[index]),
   ];
   indexed.sort((a, b) {
+    final aOptative = a.subject.isOptative;
+    final bOptative = b.subject.isOptative;
+    if (aOptative != bOptative) {
+      return aOptative ? 1 : -1;
+    }
     final aNumber = subjectTermNumber(a.subject.term);
     final bNumber = subjectTermNumber(b.subject.term);
     if (aNumber != bNumber) {

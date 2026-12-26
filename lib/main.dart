@@ -3,6 +3,7 @@ import 'package:miplanestudio/providers/subject_provider.dart';
 import 'package:miplanestudio/screens/home_screen.dart';
 import 'package:miplanestudio/services/plan_settings_storage.dart';
 import 'package:miplanestudio/services/subject_storage.dart';
+import 'package:miplanestudio/widgets/subject_name_callout.dart';
 import 'package:provider/provider.dart';
 
 const appFontFamily = 'Atkinson Hyperlegible';
@@ -28,6 +29,8 @@ class MiPlanEstudioApp extends StatelessWidget {
       child: MaterialApp(
         title: 'Mi Plan de Estudio',
         theme: buildAppTheme(),
+        builder: (context, child) =>
+            SubjectNameCalloutHost(child: child ?? const SizedBox.shrink()),
         home: const HomeScreen(),
       ),
     );

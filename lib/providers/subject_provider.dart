@@ -54,8 +54,9 @@ class SubjectProvider extends ChangeNotifier {
 
   List<Subject> _subjects = [];
   String _careerName = '';
+  final Set<SubjectType> _excludedTypes = {};
   final Set<DegreeLevel> _excludedLevels = {};
-  final Set<String> _excludedYears = {};
+  final Set<String> _excludedYearPeriods = {};
   final Set<SubjectFilter> _excludedStatusFilters = {};
   bool editMode = false;
   bool loaded = false;
@@ -68,41 +69,63 @@ class SubjectProvider extends ChangeNotifier {
   String get careerName =>
       _careerName.trim().isEmpty ? defaultCareerName : _careerName.trim();
 
-  /// Niveles disponibles para filtrar. Incluye los niveles base y cualquier
-  /// otro nivel presente en el plan, sin perder datos desconocidos.
-  List<DegreeLevel> get availableLevels {
-    final result = [...DegreeLevel.values];
-    for (final subject in _subjects) {
-      if (!result.contains(subject.degreeLevel)) {
-        result.add(subject.degreeLevel);
-      }
-    }
-    return List.unmodifiable(result);
-  }
+  /// Tipos disponibles para filtrar. Siempre se ofrecen ambos para poder
+  /// acotar el plan aunque todavía no existan materias de ese tipo.
+  List<SubjectType> get availableTypes => List.unmodifiable(SubjectType.values);
+
+  bool isTypeSelected(SubjectType type) => !_excludedTypes.contains(type);
+
+  Set<SubjectType> get selectedTypes =>
+      availableTypes.where(isTypeSelected).toSet();
+
+  bool get allTypesSelected => availableTypes.every(isTypeSelected);
+
+  /// Niveles fijos disponibles para filtrar. Las optativas no tienen nivel
+  /// fijo, por eso no se incluyen como opción de Nivel.
+  List<DegreeLevel> get availableLevels => const [
+    DegreeLevel.pregrado,
+    DegreeLevel.licenciatura,
+  ];
 
   bool isLevelSelected(DegreeLevel level) => !_excludedLevels.contains(level);
 
   Set<DegreeLevel> get selectedLevels =>
       availableLevels.where(isLevelSelected).toSet();
 
-  bool get allLevelsSelected => availableLevels.every(
-    (level) => _excludedLevels.contains(level) == false,
-  );
+  bool get allLevelsSelected => availableLevels.every(isLevelSelected);
 
-  /// Años presentes en el plan, ordenados numéricamente.
-  List<String> get availableYears {
-    final years = <String>{
-      for (final subject in _subjects) subjectYearKey(subject),
-    }.toList()..sort(compareSubjectYears);
-    return List.unmodifiable(years);
+  /// Combinaciones de Año y Periodo presentes en el plan, ordenadas
+  /// cronológicamente y con "Sin año/periodo" al final.
+  List<SubjectYearPeriod> get availableYearPeriods {
+    final options = <SubjectYearPeriod>[];
+    final seen = <String>{};
+    for (final subject in _subjects) {
+      final option = SubjectYearPeriod(
+        year: subjectYearKey(subject),
+        period: subjectPeriodKey(subject),
+      );
+      if (seen.add(option.key)) {
+        options.add(option);
+      }
+    }
+    options.sort((a, b) {
+      final byYear = compareSubjectYears(a.year, b.year);
+      if (byYear != 0) {
+        return byYear;
+      }
+      return compareSubjectPeriods(a.period, b.period);
+    });
+    return List.unmodifiable(options);
   }
 
-  bool isYearSelected(String year) => !_excludedYears.contains(year);
+  bool isYearPeriodSelected(SubjectYearPeriod option) =>
+      !_excludedYearPeriods.contains(option.key);
 
-  Set<String> get selectedYears => availableYears.where(isYearSelected).toSet();
+  Set<SubjectYearPeriod> get selectedYearPeriods =>
+      availableYearPeriods.where(isYearPeriodSelected).toSet();
 
-  bool get allYearsSelected =>
-      availableYears.every((year) => _excludedYears.contains(year) == false);
+  bool get allYearPeriodsSelected =>
+      availableYearPeriods.every(isYearPeriodSelected);
 
   bool isStatusFilterSelected(SubjectFilter filter) =>
       !_excludedStatusFilters.contains(filter);
@@ -113,28 +136,63 @@ class SubjectProvider extends ChangeNotifier {
   bool get allStatusFiltersSelected =>
       statusFilterOptions.every(isStatusFilterSelected);
 
-  bool _matchesLevelAndYear(Subject subject) =>
-      isLevelSelected(subject.degreeLevel) &&
-      isYearSelected(subjectYearKey(subject));
+  bool _matchesType(Subject subject) {
+    if (allTypesSelected) {
+      return true;
+    }
+    return isTypeSelected(subject.type);
+  }
 
-  bool _matchesStatusFilters(Subject subject) => statusFilterOptions.any(
-    (filter) =>
-        isStatusFilterSelected(filter) && filter.matches(subject, _subjects),
-  );
+  bool _matchesLevel(Subject subject) {
+    // Si Nivel no está restringido, las optativas sin nivel fijo deben seguir
+    // visibles. Al acotar Nivel, la intersección AND se aplica normalmente.
+    if (allLevelsSelected) {
+      return true;
+    }
+    final level = subjectLevelKey(subject);
+    return level != null && isLevelSelected(level);
+  }
+
+  bool _matchesYearPeriod(Subject subject) {
+    if (allYearPeriodsSelected) {
+      return true;
+    }
+    return isYearPeriodSelected(
+      SubjectYearPeriod(
+        year: subjectYearKey(subject),
+        period: subjectPeriodKey(subject),
+      ),
+    );
+  }
+
+  bool _matchesTypeLevelYearPeriod(Subject subject) =>
+      _matchesType(subject) &&
+      _matchesLevel(subject) &&
+      _matchesYearPeriod(subject);
+
+  bool _matchesStatusFilters(Subject subject) {
+    if (allStatusFiltersSelected) {
+      return true;
+    }
+    return statusFilterOptions.any(
+      (filter) =>
+          isStatusFilterSelected(filter) && filter.matches(subject, _subjects),
+    );
+  }
 
   bool _matchesActiveFilters(Subject subject) =>
-      _matchesLevelAndYear(subject) && _matchesStatusFilters(subject);
+      _matchesTypeLevelYearPeriod(subject) && _matchesStatusFilters(subject);
 
-  List<Subject> get _levelYearSubjects =>
-      _subjects.where(_matchesLevelAndYear).toList();
+  List<Subject> get _typeLevelYearPeriodSubjects =>
+      _subjects.where(_matchesTypeLevelYearPeriod).toList();
 
   List<Subject> get visibleSubjects =>
       sortSubjectsByTerm(_subjects.where(_matchesActiveFilters).toList());
 
-  /// Cuenta las materias que cumplen el cruce actual de Nivel + Año y el
-  /// estado indicado.
+  /// Cuenta las materias que cumplen el cruce actual de Tipo + Nivel + Año +
+  /// Periodo y el estado indicado.
   int countFor(SubjectFilter value) {
-    final base = _levelYearSubjects;
+    final base = _typeLevelYearPeriodSubjects;
     if (value == SubjectFilter.todas) {
       return base.length;
     }
@@ -207,16 +265,26 @@ class SubjectProvider extends ChangeNotifier {
     });
   }
 
+  void toggleType(SubjectType type) {
+    if (!_excludedTypes.remove(type)) {
+      _excludedTypes.add(type);
+    }
+    notifyListeners();
+  }
+
   void toggleLevel(DegreeLevel level) {
+    if (level == DegreeLevel.optativas) {
+      return;
+    }
     if (!_excludedLevels.remove(level)) {
       _excludedLevels.add(level);
     }
     notifyListeners();
   }
 
-  void toggleYear(String year) {
-    if (!_excludedYears.remove(year)) {
-      _excludedYears.add(year);
+  void toggleYearPeriod(SubjectYearPeriod option) {
+    if (!_excludedYearPeriods.remove(option.key)) {
+      _excludedYearPeriods.add(option.key);
     }
     notifyListeners();
   }
@@ -239,15 +307,23 @@ class SubjectProvider extends ChangeNotifier {
     if (index < 0) {
       return 'No se encontró la materia.';
     }
-    final current = _subjects[index];
-    final next = current.status.next;
-    if (next != SubjectStatus.pendiente) {
-      final evaluation = evaluateEnrollment(current, _subjects);
-      if (evaluation.missing.isNotEmpty) {
-        return 'No se puede avanzar: falta aprobar ${evaluation.missingLabel}.';
-      }
+    return setStatus(id, _subjects[index].status.next);
+  }
+
+  String? setStatus(String id, SubjectStatus status) {
+    final index = _indexOf(id);
+    if (index < 0) {
+      return 'No se encontró la materia.';
     }
-    _subjects[index] = current.copyWith(status: next);
+    final current = _subjects[index];
+    if (current.status == status) {
+      return null;
+    }
+    final blocked = _statusBlocked(current, status);
+    if (blocked != null) {
+      return blocked;
+    }
+    _subjects[index] = current.copyWith(status: status);
     final reverted = _enforceConsistency();
     _persist();
     notifyListeners();
@@ -362,7 +438,10 @@ class SubjectProvider extends ChangeNotifier {
     final base = mode == SubjectImportMode.replace
         ? <Subject>[]
         : [..._subjects];
-    final codes = base.map((subject) => subject.code).toSet();
+    final initialBaseLength = base.length;
+    final indexByCode = <String, int>{
+      for (var index = 0; index < base.length; index++) base[index].code: index,
+    };
     final timestamp = DateTime.now().microsecondsSinceEpoch;
     final skippedInvalid = <String>[];
     final skippedPrerequisites = <String>{};
@@ -382,14 +461,6 @@ class SubjectProvider extends ChangeNotifier {
         skippedInvalid.add('$code: el nombre está vacío.');
         continue;
       }
-      if (term.isEmpty) {
-        skippedInvalid.add('$code: la ubicación temporal está vacía.');
-        continue;
-      }
-      if (codes.contains(code)) {
-        skippedDuplicates++;
-        continue;
-      }
 
       final normalizedPrerequisites = <String>[];
       for (final prerequisite in raw.prerequisites) {
@@ -404,6 +475,28 @@ class SubjectProvider extends ChangeNotifier {
         normalizedPrerequisites.add(value);
       }
 
+      final existingIndex = indexByCode[code];
+      if (existingIndex != null) {
+        skippedDuplicates++;
+        if (existingIndex < initialBaseLength) {
+          continue;
+        }
+        final candidate = Subject(
+          id: base[existingIndex].id,
+          code: code,
+          name: name,
+          term: term,
+          status: raw.status,
+          degreeLevel: raw.degreeLevel,
+          prerequisites: normalizedPrerequisites,
+        );
+        if (_isBetterImportedDuplicate(candidate, base[existingIndex])) {
+          base[existingIndex] = candidate;
+        }
+        continue;
+      }
+
+      indexByCode[code] = base.length;
       base.add(
         Subject(
           id: 'import-$timestamp-${nextId++}',
@@ -415,7 +508,6 @@ class SubjectProvider extends ChangeNotifier {
           prerequisites: normalizedPrerequisites,
         ),
       );
-      codes.add(code);
       added++;
     }
 
@@ -467,7 +559,7 @@ class SubjectProvider extends ChangeNotifier {
     if (name.isEmpty) {
       return const _PreparedDraft(error: 'Escribí el nombre de la materia.');
     }
-    if (term.isEmpty) {
+    if (term.isEmpty && draft.degreeLevel != DegreeLevel.optativas) {
       return const _PreparedDraft(error: 'Indicá el año y el periodo.');
     }
     final duplicate = _subjects.any(
@@ -532,6 +624,35 @@ class SubjectProvider extends ChangeNotifier {
       }
     }
     return reverted;
+  }
+
+  bool _isBetterImportedDuplicate(Subject candidate, Subject current) {
+    int statusPriority(SubjectStatus status) => switch (status) {
+      SubjectStatus.pendiente => 0,
+      SubjectStatus.enCurso => 1,
+      SubjectStatus.aprobado => 2,
+    };
+    final byStatus = statusPriority(candidate.status)
+        .compareTo(statusPriority(current.status));
+    if (byStatus != 0) {
+      return byStatus > 0;
+    }
+    int completeness(Subject subject) {
+      var score = 0;
+      final parts = parseSubjectTerm(subject.term);
+      if (parts.year.isNotEmpty) {
+        score += 20;
+      }
+      if (parts.period.isNotEmpty) {
+        score += 20;
+      }
+      if (subject.prerequisites.isNotEmpty) {
+        score += 100 + subject.prerequisites.length * 10;
+      }
+      return score;
+    }
+
+    return completeness(candidate) > completeness(current);
   }
 
   void _persist() {

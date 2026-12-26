@@ -120,6 +120,7 @@ class _SubjectBoard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final bottomInset = MediaQuery.paddingOf(context).bottom;
     if (subjects.isEmpty) {
       return const Center(
         child: Padding(
@@ -149,7 +150,7 @@ class _SubjectBoard extends StatelessWidget {
         return Align(
           alignment: Alignment.topCenter,
           child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(12, 4, 12, 16),
+            padding: EdgeInsets.fromLTRB(12, 4, 12, bottomInset + 28.0),
             child: Wrap(
               spacing: spacing,
               runSpacing: spacing,
@@ -164,7 +165,8 @@ class _SubjectBoard extends StatelessWidget {
                       evaluation: evaluateEnrollment(subject, catalog),
                       prerequisites: evaluatePrerequisites(subject, catalog),
                       editMode: editMode,
-                      onCycle: () => _cycle(context, subject.id),
+                      onStatusChanged: (status) =>
+                          _setStatus(context, subject.id, status),
                       onEdit: () => _edit(context, subject),
                       onPrerequisites: () =>
                           _editPrerequisites(context, subject),
@@ -376,8 +378,8 @@ Future<void> _delete(BuildContext context, Subject subject) async {
   }
 }
 
-void _cycle(BuildContext context, String id) {
-  final message = context.read<SubjectProvider>().cycleStatus(id);
+void _setStatus(BuildContext context, String id, SubjectStatus status) {
+  final message = context.read<SubjectProvider>().setStatus(id, status);
   _showMessage(context, message);
 }
 
@@ -390,7 +392,7 @@ Future<void> _downloadTemplate(BuildContext context) async {
     final bytes = service.buildExportBytes(provider.subjects);
     final savedUri = await FilePicker.saveFile(
       dialogTitle: 'Guardar plantilla Excel',
-      fileName: 'plantilla_materias.xlsx',
+      fileName: ExcelService.exportFileName(DateTime.now()),
       mimeType:
           'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
       bytes: bytes,

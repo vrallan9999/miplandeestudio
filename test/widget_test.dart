@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:miplanestudio/main.dart';
 import 'package:miplanestudio/models/subject.dart';
+import 'package:miplanestudio/services/subject_storage.dart';
 import 'package:miplanestudio/widgets/subject_card.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -35,17 +36,26 @@ void main() {
         findsOneWidget,
       );
       expect(
-        find.byKey(const ValueKey('year-dropdown-button')),
+        find.byKey(const ValueKey('year-period-dropdown-button')),
         findsOneWidget,
       );
       expect(
         find.byKey(const ValueKey('status-dropdown-button')),
         findsOneWidget,
       );
+      expect(find.byKey(const ValueKey('year-dropdown-button')), findsNothing);
+      expect(
+        find.byKey(const ValueKey('period-dropdown-button')),
+        findsNothing,
+      );
+      expect(find.text('Tipo'), findsOneWidget);
       expect(find.text('Nivel'), findsOneWidget);
-      expect(find.text('Año'), findsOneWidget);
+      expect(find.text('Año y Periodo'), findsOneWidget);
+      expect(find.text('Año'), findsNothing);
+      expect(find.text('Periodo'), findsNothing);
       expect(find.text('Estado'), findsOneWidget);
-      expect(find.text('Todos'), findsNWidgets(3));
+      expect(find.text('Todos'), findsNothing);
+      expect(find.textContaining('/'), findsNothing);
       await tester.tap(find.byKey(const ValueKey('status-dropdown-button')));
       await tester.pumpAndSettle();
       expect(find.text('Habilitadas (2)'), findsOneWidget);
@@ -91,7 +101,7 @@ void main() {
   );
 
   testWidgets(
-    'en solo lectura solo la etiqueta de estado avanza una materia habilitada',
+    'el chip de estado abre un selector explícito con las tres opciones',
     (tester) async {
       SharedPreferences.setMockInitialValues({});
       await tester.pumpWidget(const MiPlanEstudioApp());
@@ -102,21 +112,81 @@ void main() {
       await tester.pump();
 
       // Tocar el cuerpo o el título de la tarjeta no debe cambiar el estado.
-      await tester.tap(find.descendant(of: card, matching: find.text('Física I')));
+      // El título solo muestra un aviso temporal con el nombre completo.
+      await tester.tap(
+        find.descendant(of: card, matching: find.text('Física I')),
+      );
       await tester.pump();
+      expect(
+        find.byKey(const ValueKey('subject-name-callout-FIS101')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: card, matching: find.text('Pendiente')),
+        findsOneWidget,
+      );
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pump();
+      expect(
+        find.byKey(const ValueKey('subject-name-callout-FIS101')),
+        findsNothing,
+      );
+
+      // El chip de estado abre un selector con las tres opciones explícitas.
+      final statusChip = find.byKey(const ValueKey('cycle-FIS101'));
+      await tester.tap(statusChip);
+      await tester.pumpAndSettle();
+      expect(find.text('Elegir estado'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('subject-status-option-pendiente')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('subject-status-option-en_curso')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('subject-status-option-aprobado')),
+        findsOneWidget,
+      );
+
+      // Se elige directamente Promocionado sin ciclar por Cursando.
+      await tester.tap(
+        find.byKey(const ValueKey('subject-status-option-aprobado')),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(of: card, matching: find.text('Promocionado')),
+        findsOneWidget,
+      );
+
+      // También se puede volver directo a Pendiente.
+      await tester.tap(statusChip);
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('subject-status-option-pendiente')),
+      );
+      await tester.pumpAndSettle();
       expect(
         find.descendant(of: card, matching: find.text('Pendiente')),
         findsOneWidget,
       );
 
-      // Solo el chip de estado avanza Pendiente -> Cursando.
-      final statusChip = find.byKey(const ValueKey('cycle-FIS101'));
-      await tester.tap(statusChip);
+      // Una materia bloqueada no puede cambiar a Cursando.
+      final blockedCard = find.byKey(const ValueKey('subject-FIS201'));
+      await tester.ensureVisible(blockedCard);
       await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('cycle-FIS201')));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('subject-status-option-en_curso')),
+      );
+      await tester.pumpAndSettle();
       expect(
-        find.descendant(of: card, matching: find.text('Cursando')),
+        find.descendant(of: blockedCard, matching: find.text('Pendiente')),
         findsOneWidget,
       );
+      expect(find.textContaining('falta aprobar'), findsOneWidget);
     },
   );
 
@@ -137,7 +207,11 @@ void main() {
     await tester.ensureVisible(fisica);
     await tester.pump();
     await tester.tap(fisica);
-    await tester.pump();
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(const ValueKey('subject-status-option-en_curso')),
+    );
+    await tester.pumpAndSettle();
 
     await tester.tap(find.byKey(const ValueKey('status-dropdown-button')));
     await tester.pumpAndSettle();
@@ -379,8 +453,8 @@ void main() {
         findsOneWidget,
       );
 
-      // Los chips de correlativas se diferencian por ícono y contraste
-      // discreto, sin rojo.
+      // Los chips de correlativas se diferencian por ícono semántico
+      // (tilde verde / candado rojo) y contraste discreto.
       Color chipBorder(Container container) {
         final decoration = container.decoration! as BoxDecoration;
         return (decoration.border! as Border).top.color;
@@ -404,6 +478,24 @@ void main() {
       );
       expect(chipBorder(approvedChip), const Color(0xFFCBD5E1));
       expect(chipBorder(pendingChip), const Color(0xFFE2E8F0));
+
+      final approvedIcon = tester.widget<Icon>(
+        find.descendant(
+          of: find.byKey(const ValueKey('prerequisite-FIS101-MAT101')),
+          matching: find.byType(Icon),
+        ),
+      );
+      expect(approvedIcon.icon, Icons.check_circle);
+      expect(approvedIcon.color, const Color(0xFF085C32));
+
+      final pendingIcon = tester.widget<Icon>(
+        find.descendant(
+          of: find.byKey(const ValueKey('prerequisite-FIS201-MAT102')),
+          matching: find.byType(Icon),
+        ),
+      );
+      expect(pendingIcon.icon, Icons.lock);
+      expect(pendingIcon.color, const Color(0xFF8E1212));
     },
   );
 
@@ -457,18 +549,9 @@ void main() {
       );
 
       // Todas usan el mismo ícono de correlativas del modo Edición.
-      expect(
-        prerequisiteIcon('FIS101').icon,
-        Icons.account_tree_outlined,
-      );
-      expect(
-        prerequisiteIcon('MAT102').icon,
-        Icons.account_tree_outlined,
-      );
-      expect(
-        prerequisiteIcon('FIS201').icon,
-        Icons.account_tree_outlined,
-      );
+      expect(prerequisiteIcon('FIS101').icon, Icons.account_tree_outlined);
+      expect(prerequisiteIcon('MAT102').icon, Icons.account_tree_outlined);
+      expect(prerequisiteIcon('FIS201').icon, Icons.account_tree_outlined);
 
       // FIS101 tiene su correlativa MAT101 promocionada: verde.
       expect(prerequisiteIcon('FIS101').color, const Color(0xFF085C32));
@@ -519,20 +602,25 @@ void main() {
       expect(
         find.descendant(
           of: find.byKey(const ValueKey('gate-FIS101')),
-          matching: find.byIcon(Icons.lock_outline),
+          matching: find.byIcon(Icons.lock),
         ),
         findsNothing,
       );
 
-      // FIS101 está pendiente y su correlativa MAT101 está aprobada.
+      // FIS101 está pendiente y su correlativa MAT101 está promocionada:
+      // tilde verde.
       expect(aprobada, findsOneWidget);
       expect(
         find.descendant(
           of: aprobada,
-          matching: find.byIcon(Icons.check_circle_outline),
+          matching: find.byIcon(Icons.check_circle),
         ),
         findsOneWidget,
       );
+      final aprobadaIcon = tester.widget<Icon>(
+        find.descendant(of: aprobada, matching: find.byType(Icon)),
+      );
+      expect(aprobadaIcon.color, const Color(0xFF085C32));
       expect(
         find.descendant(of: aprobada, matching: find.byType(InkWell)),
         findsNothing,
@@ -585,9 +673,13 @@ void main() {
       expect(pendienteMat102, findsOneWidget);
       for (final chip in [pendienteFis101, pendienteMat102]) {
         expect(
-          find.descendant(of: chip, matching: find.byIcon(Icons.lock_outline)),
+          find.descendant(of: chip, matching: find.byIcon(Icons.lock)),
           findsOneWidget,
         );
+        final lockIcon = tester.widget<Icon>(
+          find.descendant(of: chip, matching: find.byType(Icon)),
+        );
+        expect(lockIcon.color, const Color(0xFF8E1212));
       }
 
       // Al cambiar el estado, los chips y el botón de correlativas se
@@ -596,7 +688,11 @@ void main() {
       await tester.ensureVisible(cycleMat101);
       await tester.pump();
       await tester.tap(cycleMat101);
-      await tester.pump();
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('subject-status-option-pendiente')),
+      );
+      await tester.pumpAndSettle();
 
       expect(prerequisiteIcon('FIS101').color, const Color(0xFF8E1212));
       expect(prerequisiteIcon('FIS101').icon, Icons.account_tree_outlined);
@@ -605,17 +701,18 @@ void main() {
       expect(
         find.descendant(
           of: aprobada,
-          matching: find.byIcon(Icons.check_circle_outline),
+          matching: find.byIcon(Icons.check_circle),
         ),
         findsNothing,
       );
       expect(
-        find.descendant(
-          of: aprobada,
-          matching: find.byIcon(Icons.lock_outline),
-        ),
+        find.descendant(of: aprobada, matching: find.byIcon(Icons.lock)),
         findsOneWidget,
       );
+      final correlativaPendienteIcon = tester.widget<Icon>(
+        find.descendant(of: aprobada, matching: find.byType(Icon)),
+      );
+      expect(correlativaPendienteIcon.color, const Color(0xFF8E1212));
       expect(find.text('Bloqueada'), findsNothing);
       expect(find.text('Habilitada para cursar'), findsNothing);
 
@@ -801,25 +898,28 @@ void main() {
         findsOneWidget,
       );
 
-      // Nivel, Año y Estado comparten la misma fila sin desbordar.
+      // Todos los filtros compactos comparten la misma fila sin desbordar.
+      final typeRect = tester.getRect(
+        find.byKey(const ValueKey('type-dropdown-button')),
+      );
       final levelRect = tester.getRect(
         find.byKey(const ValueKey('level-dropdown-button')),
       );
-      final yearRect = tester.getRect(
-        find.byKey(const ValueKey('year-dropdown-button')),
+      final yearPeriodRect = tester.getRect(
+        find.byKey(const ValueKey('year-period-dropdown-button')),
       );
       final statusRect = tester.getRect(
         find.byKey(const ValueKey('status-dropdown-button')),
       );
-      expect(yearRect.top, moreOrLessEquals(levelRect.top, epsilon: 0.1));
+      expect(typeRect.top, moreOrLessEquals(levelRect.top, epsilon: 0.1));
+      expect(yearPeriodRect.top, moreOrLessEquals(levelRect.top, epsilon: 0.1));
       expect(statusRect.top, moreOrLessEquals(levelRect.top, epsilon: 0.1));
       expect(statusRect.right, lessThanOrEqualTo(360));
 
       final levelButton = tester.widget<OutlinedButton>(
         find.byKey(const ValueKey('level-dropdown-button')),
       );
-      final padding =
-          levelButton.style?.padding?.resolve({}) as EdgeInsets?;
+      final padding = levelButton.style?.padding?.resolve({}) as EdgeInsets?;
       expect(padding?.left, lessThanOrEqualTo(8));
       expect(padding?.right, lessThanOrEqualTo(8));
       await tester.tap(find.byKey(const ValueKey('level-dropdown-button')));
@@ -834,7 +934,7 @@ void main() {
       );
       expect(
         find.byKey(const ValueKey('level-option-optativas')),
-        findsOneWidget,
+        findsNothing,
       );
       expect(tester.takeException(), isNull);
       await tester.tapAt(const Offset(5, 580));
@@ -868,14 +968,165 @@ void main() {
   });
 
   testWidgets(
-    'Nivel, Año y Estado se combinan con AND y los contadores siguen el cruce',
+    'al pulsar el título muestra el nombre completo en un aviso breve de hasta dos líneas',
     (tester) async {
+      tester.view.physicalSize = const Size(360, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      const longName =
+          'Introducción a la Programación y Algoritmos Avanzados para Computación';
+      final storage = _FixedSubjectStorage([
+        Subject(
+          id: 'larga',
+          code: 'LARGA101',
+          name: longName,
+          term: 'Año 1 · Periodo 1',
+          status: SubjectStatus.pendiente,
+          degreeLevel: DegreeLevel.pregrado,
+        ),
+      ]);
+      await tester.pumpWidget(MiPlanEstudioApp(repository: storage));
+      await _pumpUntilFound(tester, find.text('LARGA101'));
+
+      final calloutFinder = find.byKey(
+        const ValueKey('subject-name-callout-LARGA101'),
+      );
+      expect(calloutFinder, findsNothing);
+
+      await tester.tap(find.byKey(const ValueKey('subject-title-LARGA101')));
+      await tester.pump();
+
+      expect(calloutFinder, findsOneWidget);
+      final calloutText = tester.widget<Text>(
+        find.descendant(of: calloutFinder, matching: find.byType(Text)),
+      );
+      expect(calloutText.data, longName);
+      expect(calloutText.maxLines, 2);
+      expect(calloutText.overflow, isNot(TextOverflow.ellipsis));
+      expect(calloutText.style?.fontSize, lessThan(16));
+
+      // Tocar el título no cambia el estado de la materia.
+      final card = find.byKey(const ValueKey('subject-LARGA101'));
+      expect(
+        find.descendant(of: card, matching: find.text('Pendiente')),
+        findsOneWidget,
+      );
+
+      // El aviso se descarta solo pasados unos segundos.
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pump();
+      expect(calloutFinder, findsNothing);
+      expect(
+        find.descendant(of: card, matching: find.text('Pendiente')),
+        findsOneWidget,
+      );
+    },
+  );
+
+  testWidgets(
+    'el cuadro del nombre es único y se cierra al tocar fuera o hacer scroll',
+    (tester) async {
+      tester.view.physicalSize = const Size(360, 500);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final storage = _FixedSubjectStorage([
+        for (var index = 1; index <= 5; index++)
+          Subject(
+            id: 'l-$index',
+            code: 'LARGA$index',
+            name:
+                'Materia con un nombre muy largo para mostrar en dos líneas $index',
+            term: 'Año 1 · Periodo 1',
+            status: SubjectStatus.pendiente,
+            degreeLevel: DegreeLevel.pregrado,
+          ),
+      ]);
+      await tester.pumpWidget(MiPlanEstudioApp(repository: storage));
+      await _pumpUntilFound(tester, find.text('LARGA1'));
+
+      final firstCallout = find.byKey(
+        const ValueKey('subject-name-callout-LARGA1'),
+      );
+      final secondCallout = find.byKey(
+        const ValueKey('subject-name-callout-LARGA2'),
+      );
+
+      await tester.tap(find.byKey(const ValueKey('subject-title-LARGA1')));
+      await tester.pump();
+      expect(firstCallout, findsOneWidget);
+
+      // Al tocar otra materia se cierra el anterior y queda uno solo.
+      await tester.tap(find.byKey(const ValueKey('subject-title-LARGA2')));
+      await tester.pump();
+      expect(firstCallout, findsNothing);
+      expect(secondCallout, findsOneWidget);
+
+      // Tocar cualquier otro lugar lo cierra inmediatamente.
+      await tester.tap(find.byKey(const ValueKey('code-badge-LARGA2')));
+      await tester.pump();
+      expect(secondCallout, findsNothing);
+
+      // Iniciar un scroll también lo cierra.
+      await tester.tap(find.byKey(const ValueKey('subject-title-LARGA1')));
+      await tester.pump();
+      expect(firstCallout, findsOneWidget);
+      await tester.drag(
+        find.byType(SingleChildScrollView).first,
+        const Offset(0, -120),
+      );
+      await tester.pump();
+      expect(firstCallout, findsNothing);
+    },
+  );
+
+  testWidgets(
+    'la lista reserva un margen inferior dinámico para la barra de navegación',
+    (tester) async {
+      tester.view.physicalSize = const Size(393, 873);
+      tester.view.devicePixelRatio = 1.0;
+      tester.view.padding = const FakeViewPadding(bottom: 34);
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPadding);
+
       SharedPreferences.setMockInitialValues({});
       await tester.pumpWidget(const MiPlanEstudioApp());
       await _pumpUntilFound(tester, find.text('MAT101'));
 
-      await tester.tap(find.byKey(const ValueKey('level-dropdown-button')));
+      final scrollView = tester.widget<SingleChildScrollView>(
+        find
+            .descendant(
+              of: find.byType(Scaffold),
+              matching: find.byType(SingleChildScrollView),
+            )
+            .first,
+      );
+      expect(scrollView.padding, const EdgeInsets.fromLTRB(12, 4, 12, 62));
+
+      // Al llegar al final, la última tarjeta queda por encima de la barra
+      // del sistema.
+      await tester.drag(
+        find.byType(SingleChildScrollView).first,
+        const Offset(0, -2000),
+      );
       await tester.pumpAndSettle();
+      final lastCardBottom = tester
+          .getRect(find.byKey(const ValueKey('subject-FIS201')))
+          .bottom;
+      expect(lastCardBottom, lessThanOrEqualTo(873 - 34));
+    },
+  );
+
+  testWidgets(
+    'Tipo, Nivel, Año y Estado se combinan con AND sin contadores en los botones',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      await tester.pumpWidget(const MiPlanEstudioApp());
+      await _pumpUntilFound(tester, find.text('MAT101'));
 
       CheckboxMenuButton option(String key) =>
           tester.widget<CheckboxMenuButton>(
@@ -884,32 +1135,60 @@ void main() {
               matching: find.byType(CheckboxMenuButton),
             ),
           );
+      Finder indicator(String key) => find.byKey(ValueKey(key));
+
+      await tester.tap(find.byKey(const ValueKey('type-dropdown-button')));
+      await tester.pumpAndSettle();
+      expect(find.text('Obligatoria'), findsOneWidget);
+      expect(find.text('Optativa'), findsOneWidget);
+      expect(option('type-option-obligatoria').value, isTrue);
+      expect(option('type-option-optativa').value, isTrue);
+      await tester.tap(find.byKey(const ValueKey('type-option-optativa')));
+      await tester.pumpAndSettle();
+      expect(option('type-option-optativa').value, isFalse);
+      await tester.tapAt(const Offset(780, 580));
+      await tester.pumpAndSettle();
+      expect(indicator('type-filter-active-indicator'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('type-dropdown-button')),
+          matching: find.textContaining('1/'),
+        ),
+        findsNothing,
+      );
+      await tester.tap(find.byKey(const ValueKey('type-dropdown-button')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('type-option-optativa')));
+      await tester.pumpAndSettle();
+      await tester.tapAt(const Offset(780, 580));
+      await tester.pumpAndSettle();
+      expect(indicator('type-filter-active-indicator'), findsNothing);
+
+      await tester.tap(find.byKey(const ValueKey('level-dropdown-button')));
+      await tester.pumpAndSettle();
       final pregrado = option('level-option-pregrado');
       final licenciatura = option('level-option-licenciatura');
-      final optativas = option('level-option-optativas');
+      expect(
+        find.byKey(const ValueKey('level-option-optativas')),
+        findsNothing,
+      );
       expect(pregrado.value, isTrue);
       expect(licenciatura.value, isTrue);
-      expect(optativas.value, isTrue);
 
       // Desmarcar Licenciatura deja solo las materias de Pregrado.
       await tester.tap(find.byKey(const ValueKey('level-option-licenciatura')));
       await tester.pumpAndSettle();
       expect(option('level-option-licenciatura').value, isFalse);
+      await tester.tapAt(const Offset(780, 580));
+      await tester.pumpAndSettle();
+      expect(indicator('level-filter-active-indicator'), findsOneWidget);
       expect(find.byKey(const ValueKey('subject-MAT101')), findsOneWidget);
       expect(find.byKey(const ValueKey('subject-FIS101')), findsOneWidget);
       expect(find.byKey(const ValueKey('subject-INF201')), findsNothing);
       expect(find.byKey(const ValueKey('subject-FIS201')), findsNothing);
-      final levelButton = find.byKey(const ValueKey('level-dropdown-button'));
-      expect(
-        find.descendant(of: levelButton, matching: find.text('Todos')),
-        findsNothing,
-      );
-
-      await tester.tapAt(const Offset(780, 580));
-      await tester.pumpAndSettle();
 
       // El desplegable Estado muestra casillas con contadores según el cruce
-      // actual con Nivel y Año.
+      // actual con Tipo, Nivel y Año.
       await tester.tap(find.byKey(const ValueKey('status-dropdown-button')));
       await tester.pumpAndSettle();
       for (final key in [
@@ -925,8 +1204,7 @@ void main() {
       expect(find.text('Cursando (1)'), findsOneWidget);
       expect(find.text('Promocionadas (2)'), findsOneWidget);
 
-      // Dejar solo Pendientes marcada interseca con el Nivel elegido y el
-      // resumen refleja la selección parcial.
+      // Dejar solo Pendientes marcada interseca con el filtro elegido.
       for (final key in [
         'status-option-habilitadas',
         'status-option-enCurso',
@@ -940,14 +1218,20 @@ void main() {
       await tester.tapAt(const Offset(780, 580));
       await tester.pumpAndSettle();
       final statusButton = find.byKey(const ValueKey('status-dropdown-button'));
+      expect(indicator('status-filter-active-indicator'), findsOneWidget);
       expect(
-        find.descendant(of: statusButton, matching: find.text('1/4')),
+        find.descendant(of: statusButton, matching: find.text('Estado')),
         findsOneWidget,
+      );
+      expect(
+        find.descendant(of: statusButton, matching: find.textContaining('/')),
+        findsNothing,
       );
       expect(find.byKey(const ValueKey('subject-FIS101')), findsOneWidget);
       expect(find.byKey(const ValueKey('subject-MAT101')), findsNothing);
 
-      // Sin ninguna casilla marcada no se muestra ninguna materia.
+      // Sin ninguna casilla marcada no se muestra ninguna materia y el botón
+      // mantiene solo su título con el indicador activo.
       await tester.tap(statusButton);
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('status-option-pendientes')));
@@ -955,13 +1239,10 @@ void main() {
       expect(option('status-option-pendientes').value, isFalse);
       await tester.tapAt(const Offset(780, 580));
       await tester.pumpAndSettle();
-      expect(
-        find.descendant(of: statusButton, matching: find.text('0/4')),
-        findsOneWidget,
-      );
+      expect(indicator('status-filter-active-indicator'), findsOneWidget);
       expect(find.text('No hay materias para este filtro.'), findsOneWidget);
 
-      // Al marcar todas las casillas el resumen indica "Todos".
+      // Al marcar todas las casillas desaparece el indicador activo.
       await tester.tap(statusButton);
       await tester.pumpAndSettle();
       for (final key in [
@@ -975,35 +1256,233 @@ void main() {
       }
       await tester.tapAt(const Offset(780, 580));
       await tester.pumpAndSettle();
+      expect(indicator('status-filter-active-indicator'), findsNothing);
       expect(
-        find.descendant(of: statusButton, matching: find.text('Todos')),
-        findsOneWidget,
+        find.descendant(of: statusButton, matching: find.textContaining('/')),
+        findsNothing,
       );
       expect(find.byKey(const ValueKey('subject-MAT101')), findsOneWidget);
 
-      // El desplegable Año muestra el año presente y también interseca.
-      await tester.tap(find.byKey(const ValueKey('year-dropdown-button')));
+      // El desplegable unificado Año y Periodo muestra combinaciones y
+      // también interseca con Nivel y Estado.
+      await tester.tap(
+        find.byKey(const ValueKey('year-period-dropdown-button')),
+      );
       await tester.pumpAndSettle();
-      expect(find.text('1º Año'), findsOneWidget);
-      await tester.tap(find.byKey(const ValueKey('year-option-1')));
+      expect(find.text('1º Año - 1º Cuatrimestre'), findsOneWidget);
+      expect(find.text('1º Año - 2º Cuatrimestre'), findsOneWidget);
+      expect(option('year-period-option-1-1').value, isTrue);
+      expect(option('year-period-option-1-2').value, isTrue);
+      await tester.tap(find.byKey(const ValueKey('year-period-option-1-1')));
       await tester.pumpAndSettle();
       await tester.tapAt(const Offset(780, 580));
       await tester.pumpAndSettle();
-      expect(find.text('No hay materias para este filtro.'), findsOneWidget);
+      expect(indicator('year-period-filter-active-indicator'), findsOneWidget);
+      expect(find.byKey(const ValueKey('subject-MAT102')), findsOneWidget);
+      expect(find.byKey(const ValueKey('subject-MAT101')), findsNothing);
+      expect(find.byKey(const ValueKey('subject-FIS101')), findsNothing);
       await tester.tap(statusButton);
       await tester.pumpAndSettle();
       expect(find.text('Habilitadas (0)'), findsOneWidget);
       expect(find.text('Pendientes (0)'), findsOneWidget);
-      expect(find.text('Cursando (0)'), findsOneWidget);
+      expect(find.text('Cursando (1)'), findsOneWidget);
       expect(find.text('Promocionadas (0)'), findsOneWidget);
       await tester.tapAt(const Offset(780, 580));
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const ValueKey('year-dropdown-button')));
+      await tester.tap(
+        find.byKey(const ValueKey('year-period-dropdown-button')),
+      );
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('year-option-1')));
+      await tester.tap(find.byKey(const ValueKey('year-period-option-1-1')));
       await tester.pumpAndSettle();
+      await tester.tapAt(const Offset(780, 580));
+      await tester.pumpAndSettle();
+      expect(indicator('year-period-filter-active-indicator'), findsNothing);
       expect(find.byKey(const ValueKey('subject-MAT101')), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'el filtro combinado Año y Periodo muestra opciones y combina con AND',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      await tester.pumpWidget(const MiPlanEstudioApp());
+      await _pumpUntilFound(tester, find.text('MAT101'));
+
+      CheckboxMenuButton option(String key) =>
+          tester.widget<CheckboxMenuButton>(
+            find.descendant(
+              of: find.byKey(ValueKey(key)),
+              matching: find.byType(CheckboxMenuButton),
+            ),
+          );
+
+      await tester.tap(
+        find.byKey(const ValueKey('year-period-dropdown-button')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('1º Año - 1º Cuatrimestre'), findsOneWidget);
+      expect(find.text('1º Año - 2º Cuatrimestre'), findsOneWidget);
+      expect(option('year-period-option-1-1').value, isTrue);
+      expect(option('year-period-option-1-2').value, isTrue);
+
+      // Al excluir 1º Año - 1º Cuatrimestre quedan solo las materias del
+      // segundo cuatrimestre.
+      await tester.tap(find.byKey(const ValueKey('year-period-option-1-1')));
+      await tester.pumpAndSettle();
+      expect(option('year-period-option-1-1').value, isFalse);
+      await tester.tapAt(const Offset(780, 580));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('year-period-filter-active-indicator')),
+        findsOneWidget,
+      );
+      expect(find.byKey(const ValueKey('subject-MAT101')), findsNothing);
+      expect(find.byKey(const ValueKey('subject-FIS101')), findsNothing);
+      expect(find.byKey(const ValueKey('subject-MAT102')), findsOneWidget);
+      expect(find.byKey(const ValueKey('subject-FIS201')), findsOneWidget);
+
+      // Combinado con Estado sigue usando intersección: al dejar solo
+      // Cursando/Promocionadas se ocultan las pendientes.
+      await tester.tap(find.byKey(const ValueKey('status-dropdown-button')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('status-option-pendientes')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('status-option-habilitadas')));
+      await tester.pumpAndSettle();
+      await tester.tapAt(const Offset(780, 580));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('subject-MAT102')), findsOneWidget);
+      expect(find.byKey(const ValueKey('subject-INF201')), findsNothing);
+      expect(find.byKey(const ValueKey('subject-FIS201')), findsNothing);
+
+      await tester.tap(find.byKey(const ValueKey('status-dropdown-button')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('status-option-pendientes')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('status-option-habilitadas')));
+      await tester.pumpAndSettle();
+      await tester.tapAt(const Offset(780, 580));
+      await tester.pumpAndSettle();
+
+      // Al excluir también 1º Año - 2º Cuatrimestre no queda ninguna materia.
+      await tester.tap(
+        find.byKey(const ValueKey('year-period-dropdown-button')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('year-period-option-1-2')));
+      await tester.pumpAndSettle();
+      await tester.tapAt(const Offset(780, 580));
+      await tester.pumpAndSettle();
+      expect(find.text('No hay materias para este filtro.'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'Año y Periodo combinados muestran Sin año/periodo y respetan AND con optativas',
+    (tester) async {
+      final storage = _FixedSubjectStorage([
+        Subject(
+          id: 'obl',
+          code: 'OBL101',
+          name: 'Obligatoria I',
+          term: 'Año 1 · Periodo 1',
+          status: SubjectStatus.pendiente,
+          degreeLevel: DegreeLevel.pregrado,
+        ),
+        Subject(
+          id: 'opt1',
+          code: 'OPT101',
+          name: 'Optativa sin datos',
+          term: '',
+          status: SubjectStatus.pendiente,
+          degreeLevel: DegreeLevel.optativas,
+        ),
+        Subject(
+          id: 'opt2',
+          code: 'OPT201',
+          name: 'Optativa con datos',
+          term: 'Año 2 · Periodo 2',
+          status: SubjectStatus.pendiente,
+          degreeLevel: DegreeLevel.optativas,
+        ),
+      ]);
+      await tester.pumpWidget(MiPlanEstudioApp(repository: storage));
+      await _pumpUntilFound(tester, find.text('OBL101'));
+
+      CheckboxMenuButton option(String key) =>
+          tester.widget<CheckboxMenuButton>(
+            find.descendant(
+              of: find.byKey(ValueKey(key)),
+              matching: find.byType(CheckboxMenuButton),
+            ),
+          );
+
+      // Las optativas sin Año, Periodo ni Nivel fijo están visibles por defecto.
+      expect(find.byKey(const ValueKey('subject-OBL101')), findsOneWidget);
+      expect(find.byKey(const ValueKey('subject-OPT101')), findsOneWidget);
+      expect(find.byKey(const ValueKey('subject-OPT201')), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('type-dropdown-button')));
+      await tester.pumpAndSettle();
+      expect(find.text('Obligatoria'), findsOneWidget);
+      expect(find.text('Optativa'), findsOneWidget);
+      expect(option('type-option-obligatoria').value, isTrue);
+      expect(option('type-option-optativa').value, isTrue);
+      await tester.tap(find.byKey(const ValueKey('type-option-obligatoria')));
+      await tester.pumpAndSettle();
+      await tester.tapAt(const Offset(780, 580));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('subject-OBL101')), findsNothing);
+      expect(find.byKey(const ValueKey('subject-OPT101')), findsOneWidget);
+      expect(find.byKey(const ValueKey('subject-OPT201')), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('type-filter-active-indicator')),
+        findsOneWidget,
+      );
+
+      // Restaurar Tipo y acotar Año y Periodo: la optativa sin año/periodo
+      // sigue visible porque su casilla continúa marcada.
+      await tester.tap(find.byKey(const ValueKey('type-dropdown-button')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('type-option-obligatoria')));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('year-period-dropdown-button')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('1º Año - 1º Cuatrimestre'), findsOneWidget);
+      expect(find.text('2º Año - 2º Cuatrimestre'), findsOneWidget);
+      expect(find.text('Sin año/periodo'), findsOneWidget);
+      expect(option('year-period-option-1-1').value, isTrue);
+      expect(option('year-period-option-2-2').value, isTrue);
+      expect(option('year-period-option-sin-ano-periodo').value, isTrue);
+      await tester.tap(find.byKey(const ValueKey('year-period-option-2-2')));
+      await tester.pumpAndSettle();
+      await tester.tapAt(const Offset(780, 580));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('subject-OPT201')), findsNothing);
+      expect(find.byKey(const ValueKey('subject-OPT101')), findsOneWidget);
+      expect(find.byKey(const ValueKey('subject-OBL101')), findsOneWidget);
+
+      // Al reemplazar la exclusión de 2º Año - 2º Cuatrimestre por la de
+      // Sin año/periodo se oculta la optativa sin datos.
+      await tester.tap(
+        find.byKey(const ValueKey('year-period-dropdown-button')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('year-period-option-2-2')));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('year-period-option-sin-ano-periodo')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tapAt(const Offset(780, 580));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('subject-OPT201')), findsOneWidget);
+      expect(find.byKey(const ValueKey('subject-OPT101')), findsNothing);
+      expect(find.byKey(const ValueKey('subject-OBL101')), findsOneWidget);
     },
   );
 
@@ -1017,11 +1496,26 @@ void main() {
       degreeLevel: DegreeLevel.pregrado,
     );
 
-    expect(formatSubjectYearChip(subjectWithTerm('Año 1 · Periodo 2')), '1er AÑO');
-    expect(formatSubjectYearChip(subjectWithTerm('Año 2 · Periodo 1')), '2do AÑO');
-    expect(formatSubjectYearChip(subjectWithTerm('Año 3 · Periodo 1')), '3er AÑO');
-    expect(formatSubjectYearChip(subjectWithTerm('Año 4 · Periodo 1')), '4to AÑO');
-    expect(formatSubjectYearChip(subjectWithTerm('Año 5 · Periodo 2')), '5to AÑO');
+    expect(
+      formatSubjectYearChip(subjectWithTerm('Año 1 · Periodo 2')),
+      '1er AÑO',
+    );
+    expect(
+      formatSubjectYearChip(subjectWithTerm('Año 2 · Periodo 1')),
+      '2do AÑO',
+    );
+    expect(
+      formatSubjectYearChip(subjectWithTerm('Año 3 · Periodo 1')),
+      '3er AÑO',
+    );
+    expect(
+      formatSubjectYearChip(subjectWithTerm('Año 4 · Periodo 1')),
+      '4to AÑO',
+    );
+    expect(
+      formatSubjectYearChip(subjectWithTerm('Año 5 · Periodo 2')),
+      '5to AÑO',
+    );
     expect(formatSubjectYearChip(subjectWithTerm('')), 'SIN AÑO');
   });
 }
@@ -1034,4 +1528,16 @@ Future<void> _pumpUntilFound(WidgetTester tester, Finder finder) async {
     }
   }
   fail('No apareció el widget esperado.');
+}
+
+class _FixedSubjectStorage implements SubjectRepository {
+  _FixedSubjectStorage(this.subjects);
+
+  final List<Subject> subjects;
+
+  @override
+  Future<List<Subject>?> read() async => subjects;
+
+  @override
+  Future<void> write(List<Subject> subjects) async {}
 }

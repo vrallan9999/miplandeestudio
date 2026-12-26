@@ -6,11 +6,37 @@ import 'package:miplanestudio/services/excel_service.dart';
 import 'package:miplanestudio/services/subject_storage.dart';
 
 void main() {
-  test('la plantilla tiene las columnas exactas con Año y 3 filas válidas', () {
+  test('genera el nombre de archivo exportado con fecha y hora 24h', () {
+    expect(
+      ExcelService.exportFileName(DateTime(2026, 12, 25, 17, 47)),
+      'plan_de_estudio_exportado(2026-12-25-17-47).xlsx',
+    );
+    expect(
+      ExcelService.exportFileName(DateTime(2026, 1, 2, 3, 4)),
+      'plan_de_estudio_exportado(2026-01-02-03-04).xlsx',
+    );
+    expect(
+      ExcelService.exportFileName(DateTime(2026, 12, 25, 0, 5)),
+      'plan_de_estudio_exportado(2026-12-25-00-05).xlsx',
+    );
+  });
+
+  test('la plantilla tiene hoja Plan, columnas exactas y 3 filas válidas', () {
     final service = ExcelService();
     final bytes = service.buildTemplateBytes();
     final result = service.parseBytes(bytes);
 
+    expect(ExcelService.sheetName, 'Plan');
+    expect(ExcelService.columns, [
+      'Codigo',
+      'Materia',
+      'Estado',
+      'Correlativas',
+      'Tipo',
+      'Nivel',
+      'Año',
+      'Periodo',
+    ]);
     expect(result.errors, isEmpty);
     expect(result.totalRows, 3);
     expect(result.subjects, hasLength(3));
@@ -21,24 +47,37 @@ void main() {
     ]);
     expect(result.subjects[0].status, SubjectStatus.aprobado);
     expect(result.subjects[0].term, 'Año 1 · Periodo 1');
+    expect(result.subjects[0].degreeLevel, DegreeLevel.pregrado);
+    expect(result.subjects[0].prerequisites, isEmpty);
     expect(result.subjects[1].status, SubjectStatus.enCurso);
     expect(result.subjects[1].term, 'Año 1 · Periodo 2');
     expect(result.subjects[1].prerequisites, ['HIS101']);
+    expect(result.subjects[2].status, SubjectStatus.pendiente);
     expect(result.subjects[2].degreeLevel, DegreeLevel.licenciatura);
     expect(result.subjects[2].term, 'Año 1 · Periodo 2');
     expect(result.subjects[2].prerequisites, ['HIS101', 'HIS102']);
 
     final decoded = Excel.decodeBytes(bytes);
-    final sheet = decoded.tables[ExcelService.sheetName]!;
+    expect(decoded.tables.keys, contains('Plan'));
+    final sheet = decoded.tables['Plan']!;
     final header = sheet.rows.first
         .map((cell) => cell?.value?.toString().trim() ?? '')
         .toList();
     expect(header, ExcelService.columns);
-    expect(ExcelService.columns, contains('Año'));
     final firstRow = sheet.rows[1]
         .map((cell) => cell?.value?.toString().trim() ?? '')
         .toList();
-    expect(firstRow[ExcelService.columns.indexOf('Año')], '1');
+    expect(firstRow, [
+      'HIS101',
+      'Historia I',
+      'Promocionado',
+      '',
+      'Obligatoria',
+      'Pregrado',
+      '1',
+      'Primer Cuatrimestre',
+    ]);
+    expect(sheet.rows[2][7]?.value?.toString().trim(), 'Segundo Cuatrimestre');
   });
 
   test('informa filas con errores de formato y devuelve las válidas', () {
@@ -52,35 +91,40 @@ void main() {
     sheet.appendRow([
       TextCellValue('MAT101'),
       TextCellValue('Matemática I'),
-      TextCellValue('1'),
-      TextCellValue('1'),
-      TextCellValue('Pregrado'),
-      TextCellValue('Aprobado'),
+      TextCellValue('Promocionado'),
       TextCellValue(''),
+      TextCellValue('Obligatoria'),
+      TextCellValue('Pregrado'),
+      TextCellValue('1'),
+      TextCellValue('Primer Cuatrimestre'),
     ]);
     sheet.appendRow([
       TextCellValue('mal codigo!'),
       TextCellValue('Materia inválida'),
-      TextCellValue('1'),
-      TextCellValue('1'),
-      TextCellValue('Pregrado'),
       TextCellValue('Pendiente'),
       TextCellValue(''),
+      TextCellValue('Obligatoria'),
+      TextCellValue('Pregrado'),
+      TextCellValue('1'),
+      TextCellValue('Primer Cuatrimestre'),
     ]);
     sheet.appendRow([
       TextCellValue('MAT102'),
       TextCellValue(''),
-      TextCellValue('1'),
-      TextCellValue('2'),
-      TextCellValue('Doctorado'),
       TextCellValue('Egresado'),
       TextCellValue('MAT101'),
+      TextCellValue('Obligatoria'),
+      TextCellValue('Doctorado'),
+      TextCellValue('1'),
+      TextCellValue('Segundo Cuatrimestre'),
     ]);
 
     final result = ExcelService().parseBytes(excel.encode()!);
 
     expect(result.validRows, 1);
     expect(result.subjects.single.code, 'MAT101');
+    expect(result.subjects.single.status, SubjectStatus.aprobado);
+    expect(result.subjects.single.term, 'Año 1 · Periodo 1');
     expect(result.rejectedRows, 2);
     expect(result.errors.map((error) => error.row), [3, 4]);
     expect(result.errors.first.message, contains('Código inválido'));
@@ -89,7 +133,7 @@ void main() {
     expect(result.errors.last.message, contains('Estado inválido'));
   });
 
-  test('exporta el plan a Excel y se puede volver a importar', () {
+  test('exporta el plan con las 8 columnas y se puede volver a importar', () {
     final service = ExcelService();
     final subjects = [
       Subject(
@@ -128,10 +172,73 @@ void main() {
 
     final decoded = Excel.decodeBytes(bytes);
     final sheet = decoded.tables[ExcelService.sheetName]!;
-    final yearIndex = ExcelService.columns.indexOf('Año');
-    expect(yearIndex, isNonNegative);
-    expect(sheet.rows[1][yearIndex]?.value?.toString(), '1');
-    expect(sheet.rows[2][yearIndex]?.value?.toString(), '1');
+    final header = sheet.rows.first
+        .map((cell) => cell?.value?.toString().trim() ?? '')
+        .toList();
+    expect(header, ExcelService.columns);
+    final firstRow = sheet.rows[1]
+        .map((cell) => cell?.value?.toString().trim() ?? '')
+        .toList();
+    expect(firstRow, [
+      'MAT101',
+      'Matemática I',
+      'Promocionado',
+      '',
+      'Obligatoria',
+      'Pregrado',
+      '1',
+      'Primer Cuatrimestre',
+    ]);
+    final secondRow = sheet.rows[2]
+        .map((cell) => cell?.value?.toString().trim() ?? '')
+        .toList();
+    expect(secondRow, [
+      'MAT102',
+      'Matemática II',
+      'Cursando',
+      'MAT101',
+      'Obligatoria',
+      'Licenciatura',
+      '1',
+      'Segundo Cuatrimestre',
+    ]);
+  });
+
+  test('exporta e importa optativas con campos vacíos sin errores', () {
+    final service = ExcelService();
+    final subject = Subject(
+      id: 'opt1',
+      code: 'OPT101',
+      name: 'Taller Optativo',
+      term: '',
+      status: SubjectStatus.pendiente,
+      degreeLevel: DegreeLevel.optativas,
+      prerequisites: const [],
+    );
+
+    final bytes = service.buildExportBytes([subject]);
+    final decoded = Excel.decodeBytes(bytes);
+    final sheet = decoded.tables[ExcelService.sheetName]!;
+    final row = sheet.rows[1]
+        .map((cell) => cell?.value?.toString().trim() ?? '')
+        .toList();
+    expect(row, [
+      'OPT101',
+      'Taller Optativo',
+      'Pendiente',
+      '',
+      'Optativa',
+      '',
+      '',
+      '',
+    ]);
+
+    final result = service.parseBytes(bytes);
+    expect(result.errors, isEmpty);
+    expect(result.subjects, hasLength(1));
+    expect(result.subjects.single.degreeLevel, DegreeLevel.optativas);
+    expect(result.subjects.single.term, '');
+    expect(result.subjects.single.prerequisites, isEmpty);
   });
 
   test(
@@ -179,7 +286,7 @@ void main() {
     },
   );
 
-  test('acepta estados nuevos y antiguos en Excel', () {
+  test('acepta estados nuevos y antiguos y periodos textuales', () {
     final excel = Excel.createExcel();
     final defaultSheet = excel.getDefaultSheet()!;
     excel.rename(defaultSheet, ExcelService.sheetName);
@@ -190,38 +297,42 @@ void main() {
     sheet.appendRow([
       TextCellValue('OLD101'),
       TextCellValue('Antigua I'),
-      TextCellValue('1'),
-      TextCellValue('1'),
-      TextCellValue('Pregrado'),
       TextCellValue('En curso'),
       TextCellValue(''),
+      TextCellValue('Obligatoria'),
+      TextCellValue('Pregrado'),
+      TextCellValue('1'),
+      TextCellValue('Primer Cuatrimestre'),
     ]);
     sheet.appendRow([
       TextCellValue('OLD102'),
       TextCellValue('Antigua II'),
-      TextCellValue('1'),
-      TextCellValue('2'),
-      TextCellValue('Pregrado'),
       TextCellValue('Aprobado'),
       TextCellValue('OLD101'),
+      TextCellValue('Obligatoria'),
+      TextCellValue('Pregrado'),
+      TextCellValue('1'),
+      TextCellValue('Segundo Cuatrimestre'),
     ]);
     sheet.appendRow([
       TextCellValue('NEW101'),
       TextCellValue('Nueva I'),
-      TextCellValue('2'),
-      TextCellValue('1'),
-      TextCellValue('Pregrado'),
       TextCellValue('Cursando'),
       TextCellValue(''),
+      TextCellValue('Obligatoria'),
+      TextCellValue('Pregrado'),
+      TextCellValue('2'),
+      TextCellValue('Tercer Cuatrimestre'),
     ]);
     sheet.appendRow([
       TextCellValue('NEW102'),
       TextCellValue('Nueva II'),
-      TextCellValue('2'),
-      TextCellValue('2'),
-      TextCellValue('Pregrado'),
       TextCellValue('Promocionado'),
       TextCellValue('NEW101'),
+      TextCellValue('Obligatoria'),
+      TextCellValue('Pregrado'),
+      TextCellValue('2'),
+      TextCellValue('Décimo Cuatrimestre'),
     ]);
 
     final result = ExcelService().parseBytes(excel.encode()!);
@@ -236,55 +347,164 @@ void main() {
     expect(result.subjects.map((subject) => subject.term), [
       'Año 1 · Periodo 1',
       'Año 1 · Periodo 2',
-      'Año 2 · Periodo 1',
-      'Año 2 · Periodo 2',
+      'Año 2 · Periodo 3',
+      'Año 2 · Periodo 10',
     ]);
   });
 
-  test('rechaza Año o Cuatrimestre vacíos o inválidos en el formato nuevo', () {
-    final excel = Excel.createExcel();
-    final defaultSheet = excel.getDefaultSheet()!;
-    excel.rename(defaultSheet, ExcelService.sheetName);
-    final sheet = excel[ExcelService.sheetName];
-    sheet.appendRow([
-      for (final column in ExcelService.columns) TextCellValue(column),
-    ]);
-    sheet.appendRow([
-      TextCellValue('BAD101'),
-      TextCellValue('Sin año'),
-      TextCellValue(''),
-      TextCellValue('1'),
-      TextCellValue('Pregrado'),
-      TextCellValue('Pendiente'),
-      TextCellValue(''),
-    ]);
-    sheet.appendRow([
-      TextCellValue('BAD102'),
-      TextCellValue('Año inválido'),
-      TextCellValue('uno'),
-      TextCellValue('1'),
-      TextCellValue('Pregrado'),
-      TextCellValue('Pendiente'),
-      TextCellValue(''),
-    ]);
-    sheet.appendRow([
-      TextCellValue('BAD103'),
-      TextCellValue('Cuatrimestre inválido'),
-      TextCellValue('1'),
-      TextCellValue(''),
-      TextCellValue('Pregrado'),
-      TextCellValue('Pendiente'),
-      TextCellValue(''),
-    ]);
+  test(
+    'acepta Año, Periodo, Nivel y Correlativas vacíos y rechaza inválidos',
+    () {
+      final excel = Excel.createExcel();
+      final defaultSheet = excel.getDefaultSheet()!;
+      excel.rename(defaultSheet, ExcelService.sheetName);
+      final sheet = excel[ExcelService.sheetName];
+      sheet.appendRow([
+        for (final column in ExcelService.columns) TextCellValue(column),
+      ]);
+      sheet.appendRow([
+        TextCellValue('BAD101'),
+        TextCellValue('Año inválido'),
+        TextCellValue('Pendiente'),
+        TextCellValue(''),
+        TextCellValue('Obligatoria'),
+        TextCellValue('Pregrado'),
+        TextCellValue('uno'),
+        TextCellValue('Primer Cuatrimestre'),
+      ]);
+      sheet.appendRow([
+        TextCellValue('BAD102'),
+        TextCellValue('Periodo inválido'),
+        TextCellValue('Pendiente'),
+        TextCellValue(''),
+        TextCellValue('Obligatoria'),
+        TextCellValue('Pregrado'),
+        TextCellValue('1'),
+        TextCellValue('Periodo inexistente'),
+      ]);
+      sheet.appendRow([
+        TextCellValue('OPT101'),
+        TextCellValue('Optativa vacía'),
+        TextCellValue('Pendiente'),
+        TextCellValue(''),
+        TextCellValue('Optativa'),
+        TextCellValue(''),
+        TextCellValue(''),
+        TextCellValue(''),
+      ]);
 
-    final result = ExcelService().parseBytes(excel.encode()!);
+      final result = ExcelService().parseBytes(excel.encode()!);
 
-    expect(result.validRows, 0);
-    expect(result.rejectedRows, 3);
-    expect(result.errors[0].message, contains('año está vacío'));
-    expect(result.errors[1].message, contains('Año inválido'));
-    expect(result.errors[2].message, contains('cuatrimestre está vacío'));
-  });
+      expect(result.validRows, 1);
+      expect(result.rejectedRows, 2);
+      expect(result.errors[0].message, contains('Año inválido'));
+      expect(result.errors[1].message, contains('Periodo inválido'));
+      final optative = result.subjects.single;
+      expect(optative.code, 'OPT101');
+      expect(optative.degreeLevel, DegreeLevel.optativas);
+      expect(optative.term, '');
+      expect(optative.prerequisites, isEmpty);
+    },
+  );
+
+  test(
+    'deduplica optativas repetidas: de 92 filas con 7 duplicadas quedan 85',
+    () async {
+      final excel = Excel.createExcel();
+      final defaultSheet = excel.getDefaultSheet()!;
+      excel.rename(defaultSheet, ExcelService.sheetName);
+      final sheet = excel[ExcelService.sheetName];
+      sheet.appendRow([
+        for (final column in ExcelService.columns) TextCellValue(column),
+      ]);
+
+      const periodNames = [
+        'Primer Cuatrimestre',
+        'Segundo Cuatrimestre',
+        'Tercer Cuatrimestre',
+        'Cuarto Cuatrimestre',
+        'Quinto Cuatrimestre',
+        'Sexto Cuatrimestre',
+        'Séptimo Cuatrimestre',
+        'Octavo Cuatrimestre',
+        'Noveno Cuatrimestre',
+        'Décimo Cuatrimestre',
+      ];
+
+      // 78 materias obligatorias únicas.
+      for (var index = 0; index < 78; index++) {
+        final code = 'OBL${(index + 1).toString().padLeft(3, '0')}';
+        final status = index == 0 ? 'Promocionado' : 'Pendiente';
+        final period = periodNames[index % periodNames.length];
+        sheet.appendRow([
+          TextCellValue(code),
+          TextCellValue('Obligatoria $index'),
+          TextCellValue(status),
+          TextCellValue(''),
+          TextCellValue('Obligatoria'),
+          TextCellValue('Pregrado'),
+          TextCellValue('${(index % 5) + 1}'),
+          TextCellValue(period),
+        ]);
+      }
+
+      // 7 optativas repetidas (14 filas): total 92 filas, 85 únicas.
+      for (var index = 0; index < 7; index++) {
+        final code = 'OPT${(index + 1).toString().padLeft(3, '0')}';
+        final firstStatus = index == 0 ? 'Pendiente' : 'Cursando';
+        final secondStatus = index == 0 ? 'Promocionado' : 'Cursando';
+        sheet.appendRow([
+          TextCellValue(code),
+          TextCellValue('Optativa $index'),
+          TextCellValue(firstStatus),
+          TextCellValue(''),
+          TextCellValue('Optativa'),
+          TextCellValue(''),
+          TextCellValue(''),
+          TextCellValue(''),
+        ]);
+        sheet.appendRow([
+          TextCellValue(code),
+          TextCellValue('Optativa $index'),
+          TextCellValue(secondStatus),
+          TextCellValue(index == 1 ? 'OBL001' : ''),
+          TextCellValue('Optativa'),
+          TextCellValue(''),
+          TextCellValue(''),
+          TextCellValue(''),
+        ]);
+      }
+
+      final service = ExcelService();
+      final result = service.parseBytes(excel.encode()!);
+
+      expect(result.errors, isEmpty);
+      expect(result.totalRows, 92);
+      expect(result.subjects, hasLength(85));
+      expect(
+        result.subjects.map((subject) => subject.code).toSet(),
+        hasLength(85),
+      );
+      final opt1 = result.subjects.singleWhere(
+        (subject) => subject.code == 'OPT001',
+      );
+      expect(opt1.status, SubjectStatus.aprobado);
+      final opt2 = result.subjects.singleWhere(
+        (subject) => subject.code == 'OPT002',
+      );
+      expect(opt2.prerequisites, ['OBL001']);
+
+      // La importación en la app también conserva exactamente 85 materias.
+      final provider = SubjectProvider(MemorySubjectStorage());
+      await provider.load();
+      final report = provider.importSubjects(
+        result.subjects,
+        mode: SubjectImportMode.replace,
+      );
+      expect(report.imported, 85);
+      expect(provider.subjects, hasLength(85));
+    },
+  );
 
   test(
     'reemplazar importa el plan nuevo y revierte estados sin correlativas',
