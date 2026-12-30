@@ -52,6 +52,10 @@ class SubjectProvider extends ChangeNotifier {
   final SubjectRepository _repository;
   final PlanSettingsRepository? _settings;
 
+  static final List<SubjectType> _availableTypes = List.unmodifiable(
+    SubjectType.values,
+  );
+
   List<Subject> _subjects = [];
   String _careerName = '';
   final Set<SubjectType> _excludedTypes = {};
@@ -64,14 +68,76 @@ class SubjectProvider extends ChangeNotifier {
   String? saveError;
   Future<void> _saveChain = Future<void>.value();
 
+  SubjectIndex? _cachedCatalogIndex;
+  PrerequisiteGraph? _cachedPrerequisiteGraph;
+  Map<String, int>? _cachedIndexById;
+  List<SubjectYearPeriod>? _cachedYearPeriods;
+  final Map<Subject, SubjectYearPeriod> _yearPeriodCache = {};
+  List<Subject>? _cachedBaseSubjects;
+  List<Subject>? _cachedVisibleSubjects;
+  Map<SubjectFilter, int>? _cachedFilterCounts;
+  int _filterRevision = 0;
+  int _filterSelectionRevision = 0;
+
   List<Subject> get subjects => List.unmodifiable(_subjects);
+
+  /// Cambia solo cuando la barra de filtros debe refrescar opciones,
+  /// selecciones o contadores.
+  int get filterRevision => _filterRevision;
+
+  /// Cambia cuando se modifican filtros, selecciones u opciones del catálogo,
+  /// pero no cuando solo cambia el estado de una materia. Permite que el
+  /// desplegable de Estado se actualice sin reconstruir los demás filtros.
+  int get filterSelectionRevision => _filterSelectionRevision;
+
+  /// Índice por código reutilizado por las vistas para evaluar correlativas
+  /// sin recorrer el catálogo completo.
+  SubjectIndex get catalogIndex =>
+      _cachedCatalogIndex ??= SubjectIndex(_subjects);
+
+  PrerequisiteGraph get _prerequisiteGraph =>
+      _cachedPrerequisiteGraph ??= PrerequisiteGraph(_subjects);
+
+  void _invalidateFilterCaches({bool statusOnly = false}) {
+    _cachedBaseSubjects = null;
+    _cachedVisibleSubjects = null;
+    _cachedFilterCounts = null;
+    _filterRevision++;
+    if (!statusOnly) {
+      _filterSelectionRevision++;
+    }
+  }
+
+  void _invalidateSubjectCaches() {
+    _cachedCatalogIndex = null;
+    _cachedPrerequisiteGraph = null;
+    _cachedIndexById = null;
+    _cachedYearPeriods = null;
+    _yearPeriodCache.clear();
+    _invalidateFilterCaches();
+  }
+
+  /// Un cambio de estado no altera códigos, correlativas, años ni niveles:
+  /// conservamos esos mapas y solo refrescamos lo que depende del estado.
+  void _invalidateStatusCaches() {
+    _cachedCatalogIndex = null;
+    _invalidateFilterCaches(statusOnly: true);
+  }
+
+  Map<String, int> _buildIndexById() {
+    final indexById = <String, int>{};
+    for (var index = 0; index < _subjects.length; index++) {
+      indexById.putIfAbsent(_subjects[index].id, () => index);
+    }
+    return _cachedIndexById = indexById;
+  }
 
   String get careerName =>
       _careerName.trim().isEmpty ? defaultCareerName : _careerName.trim();
 
   /// Tipos disponibles para filtrar. Siempre se ofrecen ambos para poder
   /// acotar el plan aunque todavía no existan materias de ese tipo.
-  List<SubjectType> get availableTypes => List.unmodifiable(SubjectType.values);
+  List<SubjectType> get availableTypes => _availableTypes;
 
   bool isTypeSelected(SubjectType type) => !_excludedTypes.contains(type);
 
@@ -94,16 +160,23 @@ class SubjectProvider extends ChangeNotifier {
 
   bool get allLevelsSelected => availableLevels.every(isLevelSelected);
 
-  /// Combinaciones de Año y Periodo presentes en el plan, ordenadas
-  /// cronológicamente y con "Sin año/periodo" al final.
-  List<SubjectYearPeriod> get availableYearPeriods {
-    final options = <SubjectYearPeriod>[];
-    final seen = <String>{};
-    for (final subject in _subjects) {
-      final option = SubjectYearPeriod(
+  SubjectYearPeriod _yearPeriodOf(Subject subject) =>
+      _yearPeriodCache[subject] ??= SubjectYearPeriod(
         year: subjectYearKey(subject),
         period: subjectPeriodKey(subject),
       );
+
+  /// Combinaciones de Año y Periodo presentes en el plan, ordenadas
+  /// cronológicamente y con "Sin año/periodo" al final.
+  List<SubjectYearPeriod> get availableYearPeriods {
+    final cached = _cachedYearPeriods;
+    if (cached != null) {
+      return cached;
+    }
+    final options = <SubjectYearPeriod>[];
+    final seen = <String>{};
+    for (final subject in _subjects) {
+      final option = _yearPeriodOf(subject);
       if (seen.add(option.key)) {
         options.add(option);
       }
@@ -115,7 +188,7 @@ class SubjectProvider extends ChangeNotifier {
       }
       return compareSubjectPeriods(a.period, b.period);
     });
-    return List.unmodifiable(options);
+    return _cachedYearPeriods = List.unmodifiable(options);
   }
 
   bool isYearPeriodSelected(SubjectYearPeriod option) =>
@@ -157,12 +230,7 @@ class SubjectProvider extends ChangeNotifier {
     if (allYearPeriodsSelected) {
       return true;
     }
-    return isYearPeriodSelected(
-      SubjectYearPeriod(
-        year: subjectYearKey(subject),
-        period: subjectPeriodKey(subject),
-      ),
-    );
+    return isYearPeriodSelected(_yearPeriodOf(subject));
   }
 
   bool _matchesTypeLevelYearPeriod(Subject subject) =>
@@ -174,44 +242,105 @@ class SubjectProvider extends ChangeNotifier {
     if (allStatusFiltersSelected) {
       return true;
     }
+    final index = catalogIndex;
     return statusFilterOptions.any(
       (filter) =>
-          isStatusFilterSelected(filter) && filter.matches(subject, _subjects),
+          isStatusFilterSelected(filter) &&
+          filter.matches(subject, _subjects, index: index),
     );
   }
 
   bool _matchesActiveFilters(Subject subject) =>
       _matchesTypeLevelYearPeriod(subject) && _matchesStatusFilters(subject);
 
-  List<Subject> get _typeLevelYearPeriodSubjects =>
-      _subjects.where(_matchesTypeLevelYearPeriod).toList();
+  List<Subject> get _typeLevelYearPeriodSubjects => _cachedBaseSubjects ??=
+      List.unmodifiable(_subjects.where(_matchesTypeLevelYearPeriod).toList());
 
-  List<Subject> get visibleSubjects =>
-      sortSubjectsByTerm(_subjects.where(_matchesActiveFilters).toList());
+  List<Subject> get visibleSubjects {
+    final cached = _cachedVisibleSubjects;
+    if (cached != null) {
+      return cached;
+    }
+    final visible = _subjects.where(_matchesActiveFilters).toList();
+    return _cachedVisibleSubjects = List.unmodifiable(
+      sortSubjectsByTerm(visible),
+    );
+  }
+
+  Map<SubjectFilter, int> _computeFilterCounts() {
+    final base = _typeLevelYearPeriodSubjects;
+    final index = catalogIndex;
+    var habilitadas = 0;
+    var pendientes = 0;
+    var enCurso = 0;
+    var aprobadas = 0;
+    for (final subject in base) {
+      switch (subject.status) {
+        case SubjectStatus.pendiente:
+          pendientes++;
+          if (evaluateEnrollment(subject, _subjects, index: index).enabled) {
+            habilitadas++;
+          }
+          break;
+        case SubjectStatus.enCurso:
+          enCurso++;
+          break;
+        case SubjectStatus.aprobado:
+          aprobadas++;
+          break;
+      }
+    }
+    return _cachedFilterCounts = {
+      SubjectFilter.todas: base.length,
+      SubjectFilter.habilitadas: habilitadas,
+      SubjectFilter.pendientes: pendientes,
+      SubjectFilter.enCurso: enCurso,
+      SubjectFilter.aprobadas: aprobadas,
+    };
+  }
 
   /// Cuenta las materias que cumplen el cruce actual de Tipo + Nivel + Año +
   /// Periodo y el estado indicado.
   int countFor(SubjectFilter value) {
-    final base = _typeLevelYearPeriodSubjects;
-    if (value == SubjectFilter.todas) {
-      return base.length;
-    }
-    return base.where((subject) => value.matches(subject, _subjects)).length;
+    final counts = _cachedFilterCounts ?? _computeFilterCounts();
+    return counts[value] ?? 0;
   }
 
   Future<void> flush() => _saveChain;
 
-  Future<void> load() async {
-    final settings = _settings;
-    if (settings != null) {
-      try {
-        _careerName = (await settings.readCareerName())?.trim() ?? '';
-      } catch (_) {
-        _careerName = '';
-      }
+  Future<String> _readCareerName(PlanSettingsRepository? settings) async {
+    if (settings == null) {
+      return '';
     }
     try {
-      final stored = await _repository.read();
+      return (await settings.readCareerName())?.trim() ?? '';
+    } catch (_) {
+      return '';
+    }
+  }
+
+  Future<({List<Subject>? stored, Object? error})> _readStoredSubjects() async {
+    try {
+      return (stored: await _repository.read(), error: null);
+    } catch (error) {
+      return (stored: null, error: error);
+    }
+  }
+
+  Future<void> load() async {
+    // Leemos nombre de carrera y materias en paralelo para no encadenar dos
+    // accesos al almacenamiento en el arranque.
+    final careerNameFuture = _readCareerName(_settings);
+    final storedSubjectsFuture = _readStoredSubjects();
+
+    _careerName = await careerNameFuture;
+    final result = await storedSubjectsFuture;
+    if (result.error != null) {
+      loadError = 'No se pudieron leer las materias guardadas. Se cargó el plan de ejemplo.';
+      _subjects = createSeedSubjects();
+      _persist();
+    } else {
+      final stored = result.stored;
       if (stored == null) {
         _subjects = createSeedSubjects();
         _persist();
@@ -223,11 +352,8 @@ class SubjectProvider extends ChangeNotifier {
         }
       }
       loadError = null;
-    } catch (_) {
-      loadError = 'No se pudieron leer las materias guardadas. Se cargó el plan de ejemplo.';
-      _subjects = createSeedSubjects();
-      _persist();
     }
+    _invalidateSubjectCaches();
     loaded = true;
     notifyListeners();
   }
@@ -269,6 +395,7 @@ class SubjectProvider extends ChangeNotifier {
     if (!_excludedTypes.remove(type)) {
       _excludedTypes.add(type);
     }
+    _invalidateFilterCaches();
     notifyListeners();
   }
 
@@ -279,6 +406,7 @@ class SubjectProvider extends ChangeNotifier {
     if (!_excludedLevels.remove(level)) {
       _excludedLevels.add(level);
     }
+    _invalidateFilterCaches();
     notifyListeners();
   }
 
@@ -286,6 +414,7 @@ class SubjectProvider extends ChangeNotifier {
     if (!_excludedYearPeriods.remove(option.key)) {
       _excludedYearPeriods.add(option.key);
     }
+    _invalidateFilterCaches();
     notifyListeners();
   }
 
@@ -296,11 +425,12 @@ class SubjectProvider extends ChangeNotifier {
     if (!_excludedStatusFilters.remove(value)) {
       _excludedStatusFilters.add(value);
     }
+    _invalidateFilterCaches();
     notifyListeners();
   }
 
   EnrollmentEvaluation evaluate(Subject subject) =>
-      evaluateEnrollment(subject, _subjects);
+      evaluateEnrollment(subject, _subjects, index: catalogIndex);
 
   String? cycleStatus(String id) {
     final index = _indexOf(id);
@@ -325,6 +455,7 @@ class SubjectProvider extends ChangeNotifier {
     }
     _subjects[index] = current.copyWith(status: status);
     final reverted = _enforceConsistency();
+    _invalidateStatusCaches();
     _persist();
     notifyListeners();
     if (reverted.isEmpty) {
@@ -354,6 +485,7 @@ class SubjectProvider extends ChangeNotifier {
     }
     _subjects = [..._subjects, subject.copyWith(status: draft.status)];
     _enforceConsistency();
+    _invalidateSubjectCaches();
     _persist();
     notifyListeners();
     if (!_matchesActiveFilters(_subjects.last)) {
@@ -388,6 +520,7 @@ class SubjectProvider extends ChangeNotifier {
       _replaceCode(current.code, updated.code);
     }
     final reverted = _enforceConsistency();
+    _invalidateSubjectCaches();
     _persist();
     notifyListeners();
     if (reverted.isEmpty) {
@@ -403,26 +536,27 @@ class SubjectProvider extends ChangeNotifier {
     }
     final current = _subjects[index];
     final normalized = <String>[];
+    final seen = <String>{};
+    final catalog = catalogIndex;
     for (final code in codes) {
       final value = code.trim().toUpperCase();
-      if (value.isEmpty || normalized.contains(value)) {
+      if (value.isEmpty || !seen.add(value)) {
         continue;
       }
-      if (findSubjectByCode(_subjects, value) == null ||
-          value == current.code) {
+      if (catalog.findByCode(value) == null || value == current.code) {
         return 'Elegí correlativas de la lista de materias existentes.';
       }
       normalized.add(value);
     }
-    if (prerequisitesCreateCycle(
+    if (_prerequisiteGraph.createsCycle(
       code: current.code,
       prerequisites: normalized,
-      catalog: _subjects,
     )) {
       return 'Esas correlativas forman un ciclo. Elegí otra combinación.';
     }
     _subjects[index] = current.copyWith(prerequisites: normalized);
     final reverted = _enforceConsistency();
+    _invalidateSubjectCaches();
     _persist();
     notifyListeners();
     if (reverted.isEmpty) {
@@ -463,9 +597,10 @@ class SubjectProvider extends ChangeNotifier {
       }
 
       final normalizedPrerequisites = <String>[];
+      final seenPrerequisites = <String>{};
       for (final prerequisite in raw.prerequisites) {
         final value = prerequisite.trim().toUpperCase();
-        if (value.isEmpty || normalizedPrerequisites.contains(value)) {
+        if (value.isEmpty || !seenPrerequisites.add(value)) {
           continue;
         }
         if (!codePattern.hasMatch(value)) {
@@ -490,7 +625,11 @@ class SubjectProvider extends ChangeNotifier {
           degreeLevel: raw.degreeLevel,
           prerequisites: normalizedPrerequisites,
         );
-        if (_isBetterImportedDuplicate(candidate, base[existingIndex])) {
+        if (isBetterSubjectDuplicate(
+          candidate,
+          base[existingIndex],
+          includeName: false,
+        )) {
           base[existingIndex] = candidate;
         }
         continue;
@@ -514,6 +653,7 @@ class SubjectProvider extends ChangeNotifier {
     skippedInvalid.addAll(skippedPrerequisites);
     _subjects = base;
     final reverted = _enforceConsistency();
+    _invalidateSubjectCaches();
     _persist();
     notifyListeners();
     return SubjectImportReport(
@@ -539,12 +679,15 @@ class SubjectProvider extends ChangeNotifier {
                 .toList(),
           ),
     ];
+    _invalidateSubjectCaches();
     _persist();
     notifyListeners();
   }
 
-  int _indexOf(String id) =>
-      _subjects.indexWhere((subject) => subject.id == id);
+  int _indexOf(String id) {
+    final indexById = _cachedIndexById ?? _buildIndexById();
+    return indexById[id] ?? -1;
+  }
 
   _PreparedDraft _prepareDraft(SubjectDraft draft, {String? ignoreId}) {
     final code = draft.code.trim().toUpperCase();
@@ -582,9 +725,8 @@ class SubjectProvider extends ChangeNotifier {
     if (status == SubjectStatus.pendiente) {
       return null;
     }
-    final evaluation = evaluateEnrollment(
+    final evaluation = catalogIndex.evaluateEnrollment(
       subject.copyWith(status: SubjectStatus.pendiente),
-      _subjects,
     );
     if (evaluation.missing.isEmpty) {
       return null;
@@ -606,53 +748,27 @@ class SubjectProvider extends ChangeNotifier {
 
   List<String> _enforceConsistency() {
     final reverted = <String>[];
+    final index = SubjectIndex(_subjects);
     var changed = true;
     while (changed) {
       changed = false;
-      for (var index = 0; index < _subjects.length; index++) {
-        final subject = _subjects[index];
+      for (var position = 0; position < _subjects.length; position++) {
+        final subject = _subjects[position];
         if (subject.status == SubjectStatus.pendiente) {
           continue;
         }
-        final evaluation = evaluateEnrollment(subject, _subjects);
+        final evaluation = index.evaluateEnrollment(subject);
         if (evaluation.missing.isEmpty) {
           continue;
         }
-        _subjects[index] = subject.copyWith(status: SubjectStatus.pendiente);
+        final updated = subject.copyWith(status: SubjectStatus.pendiente);
+        _subjects[position] = updated;
+        index.update(updated);
         reverted.add('${subject.name} (${subject.code})');
         changed = true;
       }
     }
     return reverted;
-  }
-
-  bool _isBetterImportedDuplicate(Subject candidate, Subject current) {
-    int statusPriority(SubjectStatus status) => switch (status) {
-      SubjectStatus.pendiente => 0,
-      SubjectStatus.enCurso => 1,
-      SubjectStatus.aprobado => 2,
-    };
-    final byStatus = statusPriority(candidate.status)
-        .compareTo(statusPriority(current.status));
-    if (byStatus != 0) {
-      return byStatus > 0;
-    }
-    int completeness(Subject subject) {
-      var score = 0;
-      final parts = parseSubjectTerm(subject.term);
-      if (parts.year.isNotEmpty) {
-        score += 20;
-      }
-      if (parts.period.isNotEmpty) {
-        score += 20;
-      }
-      if (subject.prerequisites.isNotEmpty) {
-        score += 100 + subject.prerequisites.length * 10;
-      }
-      return score;
-    }
-
-    return completeness(candidate) > completeness(current);
   }
 
   void _persist() {

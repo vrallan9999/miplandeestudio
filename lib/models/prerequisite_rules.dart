@@ -36,8 +36,38 @@ class EnrollmentEvaluation {
   }
 }
 
+String _normalizeCode(String code) => code.trim().toUpperCase();
+
+/// Índice de materias por código para resolver correlativas en O(1).
+///
+/// Conserva la primera materia encontrada para cada código, igual que el
+/// recorrido lineal previo de [findSubjectByCode].
+class SubjectIndex {
+  SubjectIndex(Iterable<Subject> catalog) {
+    for (final subject in catalog) {
+      _byCode.putIfAbsent(_normalizeCode(subject.code), () => subject);
+    }
+  }
+
+  final Map<String, Subject> _byCode = {};
+
+  Subject? findByCode(String code) => _byCode[_normalizeCode(code)];
+
+  /// Reemplaza la entrada de la materia (usado al revertir estados durante la
+  /// normalización del catálogo).
+  void update(Subject subject) {
+    _byCode[_normalizeCode(subject.code)] = subject;
+  }
+
+  EnrollmentEvaluation evaluateEnrollment(Subject subject) =>
+      _evaluateWithLookup(subject, findByCode);
+
+  List<PrerequisiteStatus> evaluatePrerequisites(Subject subject) =>
+      _evaluatePrerequisitesWithLookup(subject, findByCode);
+}
+
 Subject? findSubjectByCode(List<Subject> catalog, String code) {
-  final normalized = code.trim().toUpperCase();
+  final normalized = _normalizeCode(code);
   for (final subject in catalog) {
     if (subject.code == normalized) {
       return subject;
@@ -46,13 +76,13 @@ Subject? findSubjectByCode(List<Subject> catalog, String code) {
   return null;
 }
 
-EnrollmentEvaluation evaluateEnrollment(
+EnrollmentEvaluation _evaluateWithLookup(
   Subject subject,
-  List<Subject> catalog,
+  Subject? Function(String code) lookup,
 ) {
   final missing = <MissingPrerequisite>[];
   for (final code in subject.prerequisites) {
-    final requiredSubject = findSubjectByCode(catalog, code);
+    final requiredSubject = lookup(code);
     if (requiredSubject == null ||
         requiredSubject.status != SubjectStatus.aprobado) {
       missing.add(MissingPrerequisite(code: code, name: requiredSubject?.name));
@@ -63,6 +93,20 @@ EnrollmentEvaluation evaluateEnrollment(
     pending: pending,
     enabled: pending && missing.isEmpty,
     missing: List.unmodifiable(missing),
+  );
+}
+
+EnrollmentEvaluation evaluateEnrollment(
+  Subject subject,
+  List<Subject> catalog, {
+  SubjectIndex? index,
+}) {
+  if (index != null) {
+    return index.evaluateEnrollment(subject);
+  }
+  return _evaluateWithLookup(
+    subject,
+    (code) => findSubjectByCode(catalog, code),
   );
 }
 
@@ -78,13 +122,13 @@ class PrerequisiteStatus {
   final String? name;
 }
 
-List<PrerequisiteStatus> evaluatePrerequisites(
+List<PrerequisiteStatus> _evaluatePrerequisitesWithLookup(
   Subject subject,
-  List<Subject> catalog,
+  Subject? Function(String code) lookup,
 ) {
   final statuses = <PrerequisiteStatus>[];
   for (final code in subject.prerequisites) {
-    final requiredSubject = findSubjectByCode(catalog, code);
+    final requiredSubject = lookup(code);
     statuses.add(
       PrerequisiteStatus(
         code: requiredSubject?.code ?? code,
@@ -96,42 +140,75 @@ List<PrerequisiteStatus> evaluatePrerequisites(
   return List.unmodifiable(statuses);
 }
 
+List<PrerequisiteStatus> evaluatePrerequisites(
+  Subject subject,
+  List<Subject> catalog, {
+  SubjectIndex? index,
+}) {
+  if (index != null) {
+    return index.evaluatePrerequisites(subject);
+  }
+  return _evaluatePrerequisitesWithLookup(
+    subject,
+    (code) => findSubjectByCode(catalog, code),
+  );
+}
+
+/// Grafo de correlativas reutilizable para validar ciclos sin reconstruirlo en
+/// cada interacción del diálogo.
+class PrerequisiteGraph {
+  PrerequisiteGraph(Iterable<Subject> catalog)
+    : _edges = {
+        for (final subject in catalog)
+          _normalizeCode(subject.code): [
+            for (final prerequisite in subject.prerequisites)
+              _normalizeCode(prerequisite),
+          ],
+      };
+
+  final Map<String, List<String>> _edges;
+
+  bool createsCycle({
+    required String code,
+    required List<String> prerequisites,
+  }) {
+    final normalizedCode = _normalizeCode(code);
+    final newEdges = [
+      for (final prerequisite in prerequisites) _normalizeCode(prerequisite),
+    ];
+    final visiting = <String>{};
+    final visited = <String>{};
+
+    bool reachesCycle(String node) {
+      if (visiting.contains(node)) {
+        return true;
+      }
+      if (visited.contains(node)) {
+        return false;
+      }
+      visiting.add(node);
+      final nextNodes = node == normalizedCode
+          ? newEdges
+          : (_edges[node] ?? const <String>[]);
+      for (final next in nextNodes) {
+        if (reachesCycle(next)) {
+          return true;
+        }
+      }
+      visiting.remove(node);
+      visited.add(node);
+      return false;
+    }
+
+    return reachesCycle(normalizedCode);
+  }
+}
+
 bool prerequisitesCreateCycle({
   required String code,
   required List<String> prerequisites,
   required List<Subject> catalog,
 }) {
-  final normalizedCode = code.trim().toUpperCase();
-  final graph = <String, List<String>>{
-    for (final subject in catalog)
-      subject.code: subject.prerequisites
-          .map((item) => item.trim().toUpperCase())
-          .toList(),
-  };
-  graph[normalizedCode] = prerequisites
-      .map((item) => item.trim().toUpperCase())
-      .toList();
-
-  final visiting = <String>{};
-  final visited = <String>{};
-
-  bool reachesCycle(String node) {
-    if (visiting.contains(node)) {
-      return true;
-    }
-    if (visited.contains(node)) {
-      return false;
-    }
-    visiting.add(node);
-    for (final next in graph[node] ?? const <String>[]) {
-      if (reachesCycle(next)) {
-        return true;
-      }
-    }
-    visiting.remove(node);
-    visited.add(node);
-    return false;
-  }
-
-  return reachesCycle(normalizedCode);
+  return PrerequisiteGraph(catalog)
+      .createsCycle(code: code, prerequisites: prerequisites);
 }

@@ -75,7 +75,6 @@ class _SubjectEditorDialogState extends State<_SubjectEditorDialog> {
   @override
   Widget build(BuildContext context) {
     final editing = widget.subject != null;
-    final textTheme = Theme.of(context).textTheme;
     return AlertDialog(
       title: Text(editing ? 'Editar materia' : 'Nueva materia'),
       // El contenido queda dentro del IntrinsicWidth de AlertDialog, así que
@@ -181,11 +180,6 @@ class _SubjectEditorDialogState extends State<_SubjectEditorDialog> {
                   setState(() => _degreeLevel = value);
                 }
               },
-            ),
-            const SizedBox(height: 12),
-            Text(
-              'Cursando y Promocionado solo se permiten si las correlativas ya están promocionadas.',
-              style: textTheme.bodyMedium,
             ),
           ],
         ),

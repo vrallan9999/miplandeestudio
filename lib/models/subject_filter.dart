@@ -67,14 +67,20 @@ enum SubjectFilter {
     SubjectFilter.pendientes => 'Pendientes',
   };
 
-  bool matches(Subject subject, List<Subject> catalog) => switch (this) {
-    SubjectFilter.todas => true,
-    SubjectFilter.habilitadas => evaluateEnrollment(subject, catalog).enabled,
-    SubjectFilter.aprobadas => subject.status == SubjectStatus.aprobado,
-    SubjectFilter.enCurso => subject.status == SubjectStatus.enCurso,
-    SubjectFilter.pendientes => subject.status == SubjectStatus.pendiente,
-  };
+  bool matches(Subject subject, List<Subject> catalog, {SubjectIndex? index}) =>
+      switch (this) {
+        SubjectFilter.todas => true,
+        SubjectFilter.habilitadas => evaluateEnrollment(
+          subject,
+          catalog,
+          index: index,
+        ).enabled,
+        SubjectFilter.aprobadas => subject.status == SubjectStatus.aprobado,
+        SubjectFilter.enCurso => subject.status == SubjectStatus.enCurso,
+        SubjectFilter.pendientes => subject.status == SubjectStatus.pendiente,
+      };
 
-  int count(List<Subject> catalog) =>
-      catalog.where((subject) => matches(subject, catalog)).length;
+  int count(List<Subject> catalog, {SubjectIndex? index}) => catalog
+      .where((subject) => matches(subject, catalog, index: index))
+      .length;
 }

@@ -32,9 +32,11 @@ void main() {
       expect(find.text('Solo Lectura'), findsNothing);
       expect(find.text('Edición'), findsNothing);
       expect(
-        find.byKey(const ValueKey('level-dropdown-button')),
+        find.byKey(const ValueKey('type-level-dropdown-button')),
         findsOneWidget,
       );
+      expect(find.byKey(const ValueKey('type-dropdown-button')), findsNothing);
+      expect(find.byKey(const ValueKey('level-dropdown-button')), findsNothing);
       expect(
         find.byKey(const ValueKey('year-period-dropdown-button')),
         findsOneWidget,
@@ -48,8 +50,7 @@ void main() {
         find.byKey(const ValueKey('period-dropdown-button')),
         findsNothing,
       );
-      expect(find.text('Tipo'), findsOneWidget);
-      expect(find.text('Nivel'), findsOneWidget);
+      expect(find.text('Tipo y Nivel'), findsOneWidget);
       expect(find.text('Año y Periodo'), findsOneWidget);
       expect(find.text('Año'), findsNothing);
       expect(find.text('Periodo'), findsNothing);
@@ -97,6 +98,50 @@ void main() {
       expect(find.text('Correlativas'), findsNWidgets(6));
       expect(find.byKey(const ValueKey('edit-career-name')), findsOneWidget);
       expect(find.textContaining('En Edición podés'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'alternar el modo reutiliza las tarjetas y conserva su estado desplegado',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      await tester.pumpWidget(const MiPlanEstudioApp());
+      await _pumpUntilFound(tester, find.text('MAT101'));
+
+      final cardFinder = find.byKey(const ValueKey('subject-FIS101'));
+      final cardBefore = tester.widget<SubjectCard>(cardFinder);
+      final stateBefore = tester.state(cardFinder);
+
+      final prerequisiteToggle = find.byKey(
+        const ValueKey('prerequisite-toggle-FIS101'),
+      );
+      await tester.ensureVisible(prerequisiteToggle);
+      await tester.pump();
+      await tester.tap(prerequisiteToggle);
+      await tester.pump();
+      expect(find.byKey(const ValueKey('gate-FIS101')), findsOneWidget);
+
+      await tester.tap(find.byTooltip('Edición'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Agregar materia'), findsOneWidget);
+      expect(
+        identical(tester.widget<SubjectCard>(cardFinder), cardBefore),
+        isTrue,
+      );
+      expect(identical(tester.state(cardFinder), stateBefore), isTrue);
+      expect(find.byKey(const ValueKey('gate-FIS101')), findsOneWidget);
+
+      await tester.tap(find.byTooltip('Solo Lectura'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Agregar materia'), findsNothing);
+      expect(
+        identical(tester.widget<SubjectCard>(cardFinder), cardBefore),
+        isTrue,
+      );
+      expect(identical(tester.state(cardFinder), stateBefore), isTrue);
+      expect(find.byKey(const ValueKey('gate-FIS101')), findsOneWidget);
     },
   );
 
@@ -365,7 +410,7 @@ void main() {
         findsNothing,
       );
       expect(
-        find.descendant(of: mat101Card, matching: find.text('1er AÑO')),
+        find.descendant(of: mat101Card, matching: find.text('1º Año')),
         findsOneWidget,
       );
 
@@ -899,11 +944,8 @@ void main() {
       );
 
       // Todos los filtros compactos comparten la misma fila sin desbordar.
-      final typeRect = tester.getRect(
-        find.byKey(const ValueKey('type-dropdown-button')),
-      );
-      final levelRect = tester.getRect(
-        find.byKey(const ValueKey('level-dropdown-button')),
+      final typeLevelRect = tester.getRect(
+        find.byKey(const ValueKey('type-level-dropdown-button')),
       );
       final yearPeriodRect = tester.getRect(
         find.byKey(const ValueKey('year-period-dropdown-button')),
@@ -911,19 +953,33 @@ void main() {
       final statusRect = tester.getRect(
         find.byKey(const ValueKey('status-dropdown-button')),
       );
-      expect(typeRect.top, moreOrLessEquals(levelRect.top, epsilon: 0.1));
-      expect(yearPeriodRect.top, moreOrLessEquals(levelRect.top, epsilon: 0.1));
-      expect(statusRect.top, moreOrLessEquals(levelRect.top, epsilon: 0.1));
+      expect(
+        yearPeriodRect.top,
+        moreOrLessEquals(typeLevelRect.top, epsilon: 0.1),
+      );
+      expect(statusRect.top, moreOrLessEquals(typeLevelRect.top, epsilon: 0.1));
       expect(statusRect.right, lessThanOrEqualTo(360));
 
-      final levelButton = tester.widget<OutlinedButton>(
-        find.byKey(const ValueKey('level-dropdown-button')),
+      final typeLevelButton = tester.widget<OutlinedButton>(
+        find.byKey(const ValueKey('type-level-dropdown-button')),
       );
-      final padding = levelButton.style?.padding?.resolve({}) as EdgeInsets?;
+      final padding =
+          typeLevelButton.style?.padding?.resolve({}) as EdgeInsets?;
       expect(padding?.left, lessThanOrEqualTo(8));
       expect(padding?.right, lessThanOrEqualTo(8));
-      await tester.tap(find.byKey(const ValueKey('level-dropdown-button')));
+      await tester.tap(
+        find.byKey(const ValueKey('type-level-dropdown-button')),
+      );
       await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('type-option-obligatoria')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('type-option-optativa')),
+        findsOneWidget,
+      );
+      expect(find.byType(Divider), findsOneWidget);
       expect(
         find.byKey(const ValueKey('level-option-pregrado')),
         findsOneWidget,
@@ -964,7 +1020,31 @@ void main() {
     );
     expect(title.maxLines, 1);
     expect(title.overflow, TextOverflow.ellipsis);
-    expect(title.style?.fontSize, lessThanOrEqualTo(16));
+    expect(title.style?.fontSize, 15);
+  });
+
+  testWidgets('las etiquetas y chips de la tarjeta bajan 1 pt', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    await tester.pumpWidget(const MiPlanEstudioApp());
+    await _pumpUntilFound(tester, find.text('MAT101'));
+
+    double fontSizeOf(String key) => tester
+        .widget<Text>(
+          find.descendant(
+            of: find.byKey(ValueKey(key)),
+            matching: find.byType(Text),
+          ),
+        )
+        .style!
+        .fontSize!;
+
+    expect(fontSizeOf('code-badge-MAT101'), 11.5);
+    expect(fontSizeOf('status-badge-MAT101'), 11.5);
+    expect(fontSizeOf('year-badge-MAT101'), 11.5);
+
+    await tester.tap(find.byKey(const ValueKey('prerequisite-toggle-FIS101')));
+    await tester.pump();
+    expect(fontSizeOf('prerequisite-FIS101-MAT101'), 10.5);
   });
 
   testWidgets(
@@ -1137,10 +1217,14 @@ void main() {
           );
       Finder indicator(String key) => find.byKey(ValueKey(key));
 
-      await tester.tap(find.byKey(const ValueKey('type-dropdown-button')));
+      final typeLevelButton = find.byKey(
+        const ValueKey('type-level-dropdown-button'),
+      );
+      await tester.tap(typeLevelButton);
       await tester.pumpAndSettle();
       expect(find.text('Obligatoria'), findsOneWidget);
       expect(find.text('Optativa'), findsOneWidget);
+      expect(find.byType(Divider), findsOneWidget);
       expect(option('type-option-obligatoria').value, isTrue);
       expect(option('type-option-optativa').value, isTrue);
       await tester.tap(find.byKey(const ValueKey('type-option-optativa')));
@@ -1148,24 +1232,27 @@ void main() {
       expect(option('type-option-optativa').value, isFalse);
       await tester.tapAt(const Offset(780, 580));
       await tester.pumpAndSettle();
-      expect(indicator('type-filter-active-indicator'), findsOneWidget);
+      expect(indicator('type-level-filter-active-indicator'), findsOneWidget);
       expect(
         find.descendant(
-          of: find.byKey(const ValueKey('type-dropdown-button')),
+          of: typeLevelButton,
           matching: find.textContaining('1/'),
         ),
         findsNothing,
       );
-      await tester.tap(find.byKey(const ValueKey('type-dropdown-button')));
+      await tester.tap(typeLevelButton);
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('type-option-optativa')));
       await tester.pumpAndSettle();
       await tester.tapAt(const Offset(780, 580));
       await tester.pumpAndSettle();
-      expect(indicator('type-filter-active-indicator'), findsNothing);
+      expect(indicator('type-level-filter-active-indicator'), findsNothing);
 
-      await tester.tap(find.byKey(const ValueKey('level-dropdown-button')));
+      // El mismo desplegable agrupa Nivel debajo de una línea gris.
+      await tester.tap(typeLevelButton);
       await tester.pumpAndSettle();
+      final divider = tester.widget<Divider>(find.byType(Divider));
+      expect(divider.color, const Color(0xFFD8DEE6));
       final pregrado = option('level-option-pregrado');
       final licenciatura = option('level-option-licenciatura');
       expect(
@@ -1181,7 +1268,7 @@ void main() {
       expect(option('level-option-licenciatura').value, isFalse);
       await tester.tapAt(const Offset(780, 580));
       await tester.pumpAndSettle();
-      expect(indicator('level-filter-active-indicator'), findsOneWidget);
+      expect(indicator('type-level-filter-active-indicator'), findsOneWidget);
       expect(find.byKey(const ValueKey('subject-MAT101')), findsOneWidget);
       expect(find.byKey(const ValueKey('subject-FIS101')), findsOneWidget);
       expect(find.byKey(const ValueKey('subject-INF201')), findsNothing);
@@ -1424,7 +1511,9 @@ void main() {
       expect(find.byKey(const ValueKey('subject-OPT101')), findsOneWidget);
       expect(find.byKey(const ValueKey('subject-OPT201')), findsOneWidget);
 
-      await tester.tap(find.byKey(const ValueKey('type-dropdown-button')));
+      await tester.tap(
+        find.byKey(const ValueKey('type-level-dropdown-button')),
+      );
       await tester.pumpAndSettle();
       expect(find.text('Obligatoria'), findsOneWidget);
       expect(find.text('Optativa'), findsOneWidget);
@@ -1438,15 +1527,19 @@ void main() {
       expect(find.byKey(const ValueKey('subject-OPT101')), findsOneWidget);
       expect(find.byKey(const ValueKey('subject-OPT201')), findsOneWidget);
       expect(
-        find.byKey(const ValueKey('type-filter-active-indicator')),
+        find.byKey(const ValueKey('type-level-filter-active-indicator')),
         findsOneWidget,
       );
 
       // Restaurar Tipo y acotar Año y Periodo: la optativa sin año/periodo
       // sigue visible porque su casilla continúa marcada.
-      await tester.tap(find.byKey(const ValueKey('type-dropdown-button')));
+      await tester.tap(
+        find.byKey(const ValueKey('type-level-dropdown-button')),
+      );
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('type-option-obligatoria')));
+      await tester.pumpAndSettle();
+      await tester.tapAt(const Offset(780, 580));
       await tester.pumpAndSettle();
       await tester.tap(
         find.byKey(const ValueKey('year-period-dropdown-button')),
@@ -1486,6 +1579,42 @@ void main() {
     },
   );
 
+  testWidgets(
+    'con un plan grande el tablero construye solo las tarjetas visibles',
+    (tester) async {
+      tester.view.physicalSize = const Size(360, 640);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final storage = _FixedSubjectStorage([
+        for (var index = 1; index <= 30; index++)
+          Subject(
+            id: 'materia-$index',
+            code: 'MAT${index.toString().padLeft(3, '0')}',
+            name: 'Materia $index',
+            term: 'Año 1 · Periodo 1',
+            status: SubjectStatus.pendiente,
+            degreeLevel: DegreeLevel.pregrado,
+          ),
+      ]);
+      await tester.pumpWidget(MiPlanEstudioApp(repository: storage));
+      await _pumpUntilFound(tester, find.text('Materia 1'));
+
+      final builtCards = find.byType(SubjectCard).evaluate().length;
+      expect(builtCards, greaterThan(0));
+      expect(builtCards, lessThan(30));
+      expect(find.byKey(const ValueKey('subject-MAT030')), findsNothing);
+
+      await tester.scrollUntilVisible(
+        find.byKey(const ValueKey('subject-MAT030')),
+        400,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.byKey(const ValueKey('subject-MAT030')), findsOneWidget);
+    },
+  );
+
   test('formatea el chip de año como ordinal compacto sin periodo', () {
     Subject subjectWithTerm(String term) => Subject(
       id: 'id-$term',
@@ -1498,23 +1627,27 @@ void main() {
 
     expect(
       formatSubjectYearChip(subjectWithTerm('Año 1 · Periodo 2')),
-      '1er AÑO',
+      '1º Año',
     );
     expect(
       formatSubjectYearChip(subjectWithTerm('Año 2 · Periodo 1')),
-      '2do AÑO',
+      '2º Año',
     );
     expect(
       formatSubjectYearChip(subjectWithTerm('Año 3 · Periodo 1')),
-      '3er AÑO',
+      '3º Año',
     );
     expect(
       formatSubjectYearChip(subjectWithTerm('Año 4 · Periodo 1')),
-      '4to AÑO',
+      '4º Año',
     );
     expect(
       formatSubjectYearChip(subjectWithTerm('Año 5 · Periodo 2')),
-      '5to AÑO',
+      '5º Año',
+    );
+    expect(
+      formatSubjectYearChip(subjectWithTerm('Año 6 · Periodo 1')),
+      '6º Año',
     );
     expect(formatSubjectYearChip(subjectWithTerm('')), 'SIN AÑO');
   });

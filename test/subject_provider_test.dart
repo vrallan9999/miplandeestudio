@@ -788,6 +788,124 @@ void main() {
     },
   );
 
+  test('SubjectIndex resuelve correlativas y estados por código', () {
+    final catalog = createSeedSubjects();
+    final index = SubjectIndex(catalog);
+
+    expect(index.findByCode(' mat101 ')?.code, 'MAT101');
+    expect(index.findByCode('NOEXISTE'), isNull);
+
+    final fis201 = index.findByCode('FIS201')!;
+    final indexedEvaluation = index.evaluateEnrollment(fis201);
+    final listedEvaluation = evaluateEnrollment(fis201, catalog);
+    expect(indexedEvaluation.enabled, listedEvaluation.enabled);
+    expect(indexedEvaluation.blocked, listedEvaluation.blocked);
+    expect(
+      indexedEvaluation.missing.map((item) => item.code),
+      listedEvaluation.missing.map((item) => item.code),
+    );
+    expect(index.evaluatePrerequisites(fis201).map((item) => item.code), [
+      'FIS101',
+      'MAT102',
+    ]);
+
+    final mat101 = index.findByCode('MAT101')!;
+    index.update(mat101.copyWith(status: SubjectStatus.pendiente));
+    final fis101 = index.findByCode('FIS101')!;
+    expect(index.evaluateEnrollment(fis101).missing.map((item) => item.code), [
+      'MAT101',
+    ]);
+  });
+
+  test('PrerequisiteGraph y las funciones de reglas coinciden', () {
+    final catalog = createSeedSubjects();
+    final graph = PrerequisiteGraph(catalog);
+
+    expect(
+      graph.createsCycle(code: 'MAT101', prerequisites: const ['MAT102']),
+      isTrue,
+    );
+    expect(
+      prerequisitesCreateCycle(
+        code: 'MAT101',
+        prerequisites: const ['MAT102'],
+        catalog: catalog,
+      ),
+      isTrue,
+    );
+    expect(
+      graph.createsCycle(code: 'MAT101', prerequisites: const ['INF101']),
+      isFalse,
+    );
+    expect(
+      prerequisitesCreateCycle(
+        code: 'MAT101',
+        prerequisites: const ['INF101'],
+        catalog: catalog,
+      ),
+      isFalse,
+    );
+  });
+
+  test('SubjectFilter.matches con índice conserva el resultado', () {
+    final catalog = createSeedSubjects();
+    final index = SubjectIndex(catalog);
+    for (final filter in SubjectFilter.values) {
+      for (final subject in catalog) {
+        expect(
+          filter.matches(subject, catalog, index: index),
+          filter.matches(subject, catalog),
+          reason: '${filter.name} sobre ${subject.code}',
+        );
+      }
+    }
+  });
+
+  test('las cachés de filtros se reutilizan y se invalidan', () async {
+    final provider = SubjectProvider(MemorySubjectStorage());
+    await provider.load();
+
+    final firstVisible = provider.visibleSubjects;
+    final firstPeriods = provider.availableYearPeriods;
+    final firstIndex = provider.catalogIndex;
+    expect(identical(provider.visibleSubjects, firstVisible), isTrue);
+    expect(identical(provider.availableYearPeriods, firstPeriods), isTrue);
+    expect(identical(provider.catalogIndex, firstIndex), isTrue);
+
+    final revision = provider.filterRevision;
+    provider.setCareerName('Otra carrera');
+    expect(provider.filterRevision, revision);
+    expect(identical(provider.visibleSubjects, firstVisible), isTrue);
+
+    provider.toggleStatusFilter(SubjectFilter.aprobadas);
+    expect(provider.filterRevision, greaterThan(revision));
+    expect(identical(provider.visibleSubjects, firstVisible), isFalse);
+    expect(provider.countFor(SubjectFilter.enCurso), 1);
+
+    provider.cycleStatus('seed-fis101');
+    expect(identical(provider.visibleSubjects, firstVisible), isFalse);
+    expect(provider.countFor(SubjectFilter.enCurso), 2);
+    expect(provider.countFor(SubjectFilter.pendientes), 2);
+  });
+
+  test('cambiar un estado actualiza contadores sin invalidar filtros estructurales', () async {
+    final provider = SubjectProvider(MemorySubjectStorage());
+    await provider.load();
+
+    final selectionRevision = provider.filterSelectionRevision;
+    final periods = provider.availableYearPeriods;
+    final index = provider.catalogIndex;
+    final revision = provider.filterRevision;
+
+    provider.cycleStatus('seed-fis101');
+
+    expect(provider.filterRevision, greaterThan(revision));
+    expect(provider.filterSelectionRevision, selectionRevision);
+    expect(identical(provider.availableYearPeriods, periods), isTrue);
+    expect(identical(provider.catalogIndex, index), isFalse);
+    expect(provider.countFor(SubjectFilter.enCurso), 2);
+  });
+
   test('el nombre de la carrera se guarda y se recupera', () async {
     final settings = MemoryPlanSettings();
     final provider = SubjectProvider(

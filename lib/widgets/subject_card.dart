@@ -1,7 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:miplanestudio/models/prerequisite_rules.dart';
 import 'package:miplanestudio/models/subject.dart';
+import 'package:miplanestudio/providers/subject_provider.dart';
 import 'package:miplanestudio/widgets/subject_name_callout.dart';
+import 'package:provider/provider.dart';
 
 const _neutralBadgeForeground = Color(0xFF44505E);
 const _neutralBadgeBackground = Color(0xFFF1F3F6);
@@ -24,7 +26,7 @@ const _lockApprovedForeground = Color(0xFF085C32);
 const _lockPendingForeground = Color(0xFF8E1212);
 const _pendingBlockedFill = Color(0xFFFEF0F0);
 
-/// Etiqueta compacta de año para la tarjeta: "1er AÑO", "2do AÑO", etc.
+/// Etiqueta compacta de año para la tarjeta: "1º Año", "2º Año", etc.
 String formatSubjectYearChip(Subject subject) {
   final year = subjectYearKey(subject).trim();
   if (year.isEmpty) {
@@ -32,23 +34,9 @@ String formatSubjectYearChip(Subject subject) {
   }
   final number = int.tryParse(year);
   if (number == null) {
-    return '${year.toUpperCase()} AÑO';
+    return '${year.toUpperCase()} Año';
   }
-  final suffix = switch (number) {
-    1 => 'er',
-    2 => 'do',
-    3 => 'er',
-    4 || 5 || 6 => 'to',
-    7 => 'mo',
-    8 => 'vo',
-    9 => 'no',
-    10 => 'mo',
-    _ => null,
-  };
-  if (suffix == null) {
-    return '$numberº AÑO';
-  }
-  return '$number$suffix AÑO';
+  return '$numberº Año';
 }
 
 class SubjectCard extends StatefulWidget {
@@ -57,7 +45,6 @@ class SubjectCard extends StatefulWidget {
     required this.subject,
     required this.evaluation,
     required this.prerequisites,
-    required this.editMode,
     this.onStatusChanged,
     this.onEdit,
     this.onPrerequisites,
@@ -67,7 +54,6 @@ class SubjectCard extends StatefulWidget {
   final Subject subject;
   final EnrollmentEvaluation evaluation;
   final List<PrerequisiteStatus> prerequisites;
-  final bool editMode;
   final ValueChanged<SubjectStatus>? onStatusChanged;
   final VoidCallback? onEdit;
   final VoidCallback? onPrerequisites;
@@ -79,7 +65,6 @@ class SubjectCard extends StatefulWidget {
 
 class _SubjectCardState extends State<SubjectCard> {
   bool _expanded = false;
-  final GlobalKey _titleKey = GlobalKey();
 
   @override
   void dispose() {
@@ -87,9 +72,8 @@ class _SubjectCardState extends State<SubjectCard> {
     super.dispose();
   }
 
-  void _showFullName() {
-    final anchorContext = _titleKey.currentContext;
-    if (anchorContext == null) {
+  void _showFullName(BuildContext anchorContext) {
+    if (!anchorContext.mounted) {
       return;
     }
     SubjectNameCallout.show(
@@ -213,19 +197,20 @@ class _SubjectCardState extends State<SubjectCard> {
                         constraints: const BoxConstraints(minHeight: 24),
                         child: Align(
                           alignment: Alignment.centerLeft,
-                          child: InkWell(
-                            key: _titleKey,
-                            borderRadius: BorderRadius.circular(6),
-                            onTap: _showFullName,
-                            child: Text(
-                              subject.name,
-                              key: ValueKey('subject-title-${subject.code}'),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: theme.textTheme.titleMedium?.copyWith(
-                                fontSize: 16,
-                                fontWeight: FontWeight.w700,
-                                height: 1.2,
+                          child: Builder(
+                            builder: (titleContext) => InkWell(
+                              borderRadius: BorderRadius.circular(6),
+                              onTap: () => _showFullName(titleContext),
+                              child: Text(
+                                subject.name,
+                                key: ValueKey('subject-title-${subject.code}'),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: theme.textTheme.titleMedium?.copyWith(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w700,
+                                  height: 1.2,
+                                ),
                               ),
                             ),
                           ),
@@ -284,37 +269,66 @@ class _SubjectCardState extends State<SubjectCard> {
                 prerequisites: widget.prerequisites,
               ),
             ],
-            if (widget.editMode) ...[
-              const SizedBox(height: 5),
-              Wrap(
-                spacing: 6,
-                runSpacing: 4,
-                children: [
-                  _CardAction(
-                    icon: Icons.edit_outlined,
-                    label: 'Editar',
-                    onPressed: widget.onEdit,
-                  ),
-                  _CardAction(
-                    icon: Icons.account_tree_outlined,
-                    label: 'Correlativas',
-                    onPressed: widget.onPrerequisites,
-                  ),
-                  _CardAction(
-                    icon: Icons.delete_outline,
-                    label: 'Eliminar',
-                    onPressed: widget.onDelete,
-                    danger: true,
-                  ),
-                ],
-              ),
-            ],
+            _CardEditActions(
+              onEdit: widget.onEdit,
+              onPrerequisites: widget.onPrerequisites,
+              onDelete: widget.onDelete,
+            ),
           ],
         ),
       ),
     );
 
     return card;
+  }
+}
+
+/// Acciones de edición aisladas para que alternar el modo no reconstruya la
+/// tarjeta completa ni recalcule sus correlativas.
+class _CardEditActions extends StatelessWidget {
+  const _CardEditActions({
+    required this.onEdit,
+    required this.onPrerequisites,
+    required this.onDelete,
+  });
+
+  final VoidCallback? onEdit;
+  final VoidCallback? onPrerequisites;
+  final VoidCallback? onDelete;
+
+  @override
+  Widget build(BuildContext context) {
+    final editMode = context.select<SubjectProvider, bool>(
+      (provider) => provider.editMode,
+    );
+    if (!editMode) {
+      return const SizedBox.shrink();
+    }
+    return Padding(
+      padding: const EdgeInsets.only(top: 5),
+      child: Wrap(
+        spacing: 6,
+        runSpacing: 4,
+        children: [
+          _CardAction(
+            icon: Icons.edit_outlined,
+            label: 'Editar',
+            onPressed: onEdit,
+          ),
+          _CardAction(
+            icon: Icons.account_tree_outlined,
+            label: 'Correlativas',
+            onPressed: onPrerequisites,
+          ),
+          _CardAction(
+            icon: Icons.delete_outline,
+            label: 'Eliminar',
+            onPressed: onDelete,
+            danger: true,
+          ),
+        ],
+      ),
+    );
   }
 }
 
@@ -424,7 +438,7 @@ class _PrerequisiteChip extends StatelessWidget {
               style: TextStyle(
                 color: foreground,
                 fontWeight: FontWeight.w400,
-                fontSize: 11.5,
+                fontSize: 10.5,
                 height: 1.2,
               ),
             ),
@@ -470,7 +484,7 @@ class _Badge extends StatelessWidget {
         style: TextStyle(
           color: foreground,
           fontWeight: FontWeight.w400,
-          fontSize: 12.5,
+          fontSize: 11.5,
           height: 1.2,
         ),
       ),

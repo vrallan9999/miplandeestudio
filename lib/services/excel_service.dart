@@ -75,6 +75,39 @@ class _ParsedExcelRow {
   final List<String> errors;
 }
 
+/// Extrae el texto de una fila una sola vez para evitar repetir la conversión
+/// de celdas durante la validación y el parseo.
+class _RowReader {
+  _RowReader(List<Data?> cells)
+    : _texts = [for (final cell in cells) _formatValue(cell?.value)];
+
+  final List<String> _texts;
+
+  int get length => _texts.length;
+
+  static String _formatValue(CellValue? value) {
+    if (value == null) {
+      return '';
+    }
+    if (value is DoubleCellValue &&
+        value.value == value.value.truncateToDouble()) {
+      return value.value.toInt().toString();
+    }
+    return value.toString().trim();
+  }
+
+  String textAt(int column) => column < _texts.length ? _texts[column] : '';
+
+  bool isBlank(Iterable<int> columns) {
+    for (final column in columns) {
+      if (textAt(column).isNotEmpty) {
+        return false;
+      }
+    }
+    return true;
+  }
+}
+
 class ExcelService {
   static const sheetName = 'Plan';
 
@@ -147,13 +180,13 @@ class ExcelService {
     final rows = <List<String>>[];
     for (final subject in subjects) {
       final termParts = parseSubjectTerm(subject.term);
-      final isOptative = subject.degreeLevel == DegreeLevel.optativas;
+      final isOptative = subject.isOptative;
       rows.add([
         subject.code,
         subject.name,
         subject.status.label,
         subject.prerequisites.join(', '),
-        isOptative ? 'Optativa' : 'Obligatoria',
+        subject.type.label,
         isOptative ? '' : subject.degreeLevel.label,
         termParts.year,
         formatSubjectPeriodName(termParts.period),
@@ -226,7 +259,7 @@ class ExcelService {
       throw const FormatException('La hoja de Excel está vacía.');
     }
 
-    final header = _headerColumns(rows.first);
+    final header = _headerColumns(_RowReader(rows.first));
     if (header == null) {
       throw FormatException(
         'Los encabezados deben ser: ${columns.join(', ')}.',
@@ -239,8 +272,8 @@ class ExcelService {
     var totalRows = 0;
 
     for (var rowIndex = 1; rowIndex < rows.length; rowIndex++) {
-      final row = rows[rowIndex];
-      if (_isBlankRow(row, header.allColumns)) {
+      final row = _RowReader(rows[rowIndex]);
+      if (row.isBlank(header.allColumns)) {
         continue;
       }
       totalRows++;
@@ -259,7 +292,7 @@ class ExcelService {
       if (existingIndex == null) {
         indexByCode[subject.code] = subjects.length;
         subjects.add(subject);
-      } else if (_isBetterDuplicate(subject, subjects[existingIndex])) {
+      } else if (isBetterSubjectDuplicate(subject, subjects[existingIndex])) {
         subjects[existingIndex] = subject;
       }
     }
@@ -271,10 +304,10 @@ class ExcelService {
     );
   }
 
-  _ParsedExcelRow _parseRow(List<Data?> row, _PlanHeader header) {
+  _ParsedExcelRow _parseRow(_RowReader row, _PlanHeader header) {
     final messages = <String>[];
 
-    final code = _cellText(row, header.codeColumn).toUpperCase();
+    final code = row.textAt(header.codeColumn).toUpperCase();
     if (code.isEmpty) {
       messages.add('El código está vacío.');
     } else if (!codePattern.hasMatch(code)) {
@@ -283,12 +316,12 @@ class ExcelService {
       );
     }
 
-    final name = _cellText(row, header.nameColumn);
+    final name = row.textAt(header.nameColumn);
     if (name.isEmpty) {
       messages.add('El nombre de la materia está vacío.');
     }
 
-    final statusText = _cellText(row, header.statusColumn);
+    final statusText = row.textAt(header.statusColumn);
     final status = _parseStatus(statusText);
     if (status == null) {
       messages.add(
@@ -310,7 +343,7 @@ class ExcelService {
     if (header.isLegacy) {
       final levelText = header.levelColumn == null
           ? ''
-          : _cellText(row, header.levelColumn!);
+          : row.textAt(header.levelColumn!);
       if (levelText.isEmpty) {
         degreeLevel = DegreeLevel.pregrado;
       } else {
@@ -323,8 +356,8 @@ class ExcelService {
       }
       term = _parseLegacyTerm(row, header, messages);
     } else {
-      final typeText = _cellText(row, header.typeColumn!);
-      final levelText = _cellText(row, header.levelColumn!);
+      final typeText = row.textAt(header.typeColumn!);
+      final levelText = row.textAt(header.levelColumn!);
       degreeLevel = _resolveDegreeLevel(typeText, levelText, messages);
       term = _parseNewTerm(row, header, messages);
     }
@@ -348,12 +381,12 @@ class ExcelService {
   }
 
   String _parseNewTerm(
-    List<Data?> row,
+    _RowReader row,
     _PlanHeader header,
     List<String> messages,
   ) {
-    final yearText = _cellText(row, header.yearColumn!);
-    final periodText = _cellText(row, header.periodColumn!);
+    final yearText = row.textAt(header.yearColumn!);
+    final periodText = row.textAt(header.periodColumn!);
 
     String? year;
     if (yearText.isNotEmpty) {
@@ -387,11 +420,11 @@ class ExcelService {
   }
 
   String _parseLegacyTerm(
-    List<Data?> row,
+    _RowReader row,
     _PlanHeader header,
     List<String> messages,
   ) {
-    final termText = _cellText(row, header.cuatrimestreColumn!);
+    final termText = row.textAt(header.cuatrimestreColumn!);
     if (header.yearColumn == null) {
       if (termText.isEmpty) {
         messages.add('El cuatrimestre o año está vacío.');
@@ -399,7 +432,7 @@ class ExcelService {
       return termText;
     }
 
-    final yearText = _cellText(row, header.yearColumn!);
+    final yearText = row.textAt(header.yearColumn!);
     String? year;
     if (yearText.isEmpty) {
       messages.add('El año está vacío.');
@@ -471,13 +504,14 @@ class ExcelService {
   }
 
   List<String> _parsePrerequisites(
-    List<Data?> row,
+    _RowReader row,
     int column,
     String code,
     List<String> messages,
   ) {
     final prerequisites = <String>[];
-    final prerequisitesText = _cellText(row, column);
+    final seen = <String>{};
+    final prerequisitesText = row.textAt(column);
     if (prerequisitesText.isEmpty) {
       return prerequisites;
     }
@@ -494,76 +528,19 @@ class ExcelService {
         messages.add('La materia no puede ser correlativa de sí misma.');
         continue;
       }
-      if (!prerequisites.contains(prerequisiteCode)) {
+      if (seen.add(prerequisiteCode)) {
         prerequisites.add(prerequisiteCode);
       }
     }
     return prerequisites;
   }
 
-  bool _isBetterDuplicate(Subject candidate, Subject current) {
-    final statusComparison = _statusPriority(candidate.status)
-        .compareTo(_statusPriority(current.status));
-    if (statusComparison != 0) {
-      return statusComparison > 0;
-    }
-    return _completenessScore(candidate) > _completenessScore(current);
-  }
-
-  int _statusPriority(SubjectStatus status) => switch (status) {
-    SubjectStatus.pendiente => 0,
-    SubjectStatus.enCurso => 1,
-    SubjectStatus.aprobado => 2,
-  };
-
-  int _completenessScore(Subject subject) {
-    var score = 0;
-    final termParts = parseSubjectTerm(subject.term);
-    if (termParts.year.isNotEmpty) {
-      score += 20;
-    }
-    if (termParts.period.isNotEmpty) {
-      score += 20;
-    }
-    if (subject.prerequisites.isNotEmpty) {
-      score += 100 + subject.prerequisites.length * 10;
-    }
-    if (subject.name.trim().isNotEmpty) {
-      score += 1;
-    }
-    return score;
-  }
-
-  String _cellText(List<Data?> row, int column) {
-    if (column >= row.length) {
-      return '';
-    }
-    final value = row[column]?.value;
-    if (value == null) {
-      return '';
-    }
-    if (value is DoubleCellValue &&
-        value.value == value.value.truncateToDouble()) {
-      return value.value.toInt().toString();
-    }
-    return value.toString().trim();
-  }
-
-  bool _isBlankRow(List<Data?> row, Iterable<int> columns) {
-    for (final column in columns) {
-      if (_cellText(row, column).isNotEmpty) {
-        return false;
-      }
-    }
-    return true;
-  }
-
   /// Mapea los encabezados normalizados a su índice. Acepta el esquema actual
   /// con hoja "Plan" y también los formatos anteriores para no perder datos.
-  _PlanHeader? _headerColumns(List<Data?> headerRow) {
+  _PlanHeader? _headerColumns(_RowReader headerRow) {
     final header = <String, int>{};
     for (var column = 0; column < headerRow.length; column++) {
-      final text = _cellText(headerRow, column);
+      final text = headerRow.textAt(column);
       if (text.isEmpty) {
         continue;
       }

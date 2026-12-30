@@ -1,5 +1,4 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:miplanestudio/models/subject.dart';
 import 'package:miplanestudio/models/subject_filter.dart';
 import 'package:miplanestudio/providers/subject_provider.dart';
 import 'package:provider/provider.dart';
@@ -9,91 +8,124 @@ class FilterBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final provider = context.watch<SubjectProvider>();
-    final types = provider.availableTypes;
-    final levels = provider.availableLevels;
-    final yearPeriods = provider.availableYearPeriods;
     return Padding(
       padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
       child: Align(
         alignment: Alignment.centerLeft,
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 1120),
-          child: Wrap(
+          child: const Wrap(
             spacing: 4,
             runSpacing: 6,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              _CheckboxDropdown<SubjectType>(
-                buttonKey: const ValueKey('type-dropdown-button'),
-                indicatorKey: const ValueKey('type-filter-active-indicator'),
-                label: 'Tipo',
-                allSelected: provider.allTypesSelected,
-                options: [
-                  for (final type in types)
-                    _DropdownOption(
-                      value: type,
-                      label: type.label,
-                      selected: provider.isTypeSelected(type),
-                      key: ValueKey('type-option-${type.name}'),
-                    ),
-                ],
-                onToggle: provider.toggleType,
-              ),
-              _CheckboxDropdown<DegreeLevel>(
-                buttonKey: const ValueKey('level-dropdown-button'),
-                indicatorKey: const ValueKey('level-filter-active-indicator'),
-                label: 'Nivel',
-                allSelected: provider.allLevelsSelected,
-                options: [
-                  for (final level in levels)
-                    _DropdownOption(
-                      value: level,
-                      label: level.label,
-                      selected: provider.isLevelSelected(level),
-                      key: ValueKey('level-option-${level.name}'),
-                    ),
-                ],
-                onToggle: provider.toggleLevel,
-              ),
-              _CheckboxDropdown<SubjectYearPeriod>(
-                buttonKey: const ValueKey('year-period-dropdown-button'),
-                indicatorKey: const ValueKey(
-                  'year-period-filter-active-indicator',
-                ),
-                label: 'Año y Periodo',
-                allSelected: provider.allYearPeriodsSelected,
-                options: [
-                  for (final option in yearPeriods)
-                    _DropdownOption(
-                      value: option,
-                      label: option.label,
-                      selected: provider.isYearPeriodSelected(option),
-                      key: ValueKey(_yearPeriodOptionKey(option)),
-                    ),
-                ],
-                onToggle: provider.toggleYearPeriod,
-              ),
-              _CheckboxDropdown<SubjectFilter>(
-                buttonKey: const ValueKey('status-dropdown-button'),
-                indicatorKey: const ValueKey('status-filter-active-indicator'),
-                label: 'Estado',
-                allSelected: provider.allStatusFiltersSelected,
-                options: [
-                  for (final filter in statusFilterOptions)
-                    _DropdownOption(
-                      value: filter,
-                      label: '${filter.label} (${provider.countFor(filter)})',
-                      selected: provider.isStatusFilterSelected(filter),
-                      key: ValueKey('status-option-${filter.name}'),
-                    ),
-                ],
-                onToggle: provider.toggleStatusFilter,
-              ),
+              _TypeLevelFilter(),
+              _YearPeriodFilter(),
+              _StatusFilter(),
             ],
           ),
         ),
       ),
+    );
+  }
+}
+
+/// Los filtros de estructura solo se reconstruyen cuando cambian opciones o
+/// selecciones, no cuando se actualiza el estado de una materia.
+class _TypeLevelFilter extends StatelessWidget {
+  const _TypeLevelFilter();
+
+  @override
+  Widget build(BuildContext context) {
+    context.select<SubjectProvider, int>(
+      (provider) => provider.filterSelectionRevision,
+    );
+    final provider = context.read<SubjectProvider>();
+    final allSelected = provider.allTypesSelected && provider.allLevelsSelected;
+    return _FilterMenu(
+      buttonKey: const ValueKey('type-level-dropdown-button'),
+      indicatorKey: const ValueKey('type-level-filter-active-indicator'),
+      label: 'Tipo y Nivel',
+      allSelected: allSelected,
+      menuChildren: [
+        for (final type in provider.availableTypes)
+          KeyedSubtree(
+            key: ValueKey('type-option-${type.name}'),
+            child: CheckboxMenuButton(
+              value: provider.isTypeSelected(type),
+              closeOnActivate: false,
+              onChanged: (_) => provider.toggleType(type),
+              child: Text(type.label),
+            ),
+          ),
+        const Divider(height: 1, thickness: 1, color: Color(0xFFD8DEE6)),
+        for (final level in provider.availableLevels)
+          KeyedSubtree(
+            key: ValueKey('level-option-${level.name}'),
+            child: CheckboxMenuButton(
+              value: provider.isLevelSelected(level),
+              closeOnActivate: false,
+              onChanged: (_) => provider.toggleLevel(level),
+              child: Text(level.label),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+class _YearPeriodFilter extends StatelessWidget {
+  const _YearPeriodFilter();
+
+  @override
+  Widget build(BuildContext context) {
+    context.select<SubjectProvider, int>(
+      (provider) => provider.filterSelectionRevision,
+    );
+    final provider = context.read<SubjectProvider>();
+    return _CheckboxDropdown<SubjectYearPeriod>(
+      buttonKey: const ValueKey('year-period-dropdown-button'),
+      indicatorKey: const ValueKey('year-period-filter-active-indicator'),
+      label: 'Año y Periodo',
+      allSelected: provider.allYearPeriodsSelected,
+      options: [
+        for (final option in provider.availableYearPeriods)
+          _DropdownOption(
+            value: option,
+            label: option.label,
+            selected: provider.isYearPeriodSelected(option),
+            key: ValueKey(_yearPeriodOptionKey(option)),
+          ),
+      ],
+      onToggle: provider.toggleYearPeriod,
+    );
+  }
+}
+
+/// Único desplegable que escucha los cambios de estado para refrescar los
+/// contadores sin reconstruir los demás filtros.
+class _StatusFilter extends StatelessWidget {
+  const _StatusFilter();
+
+  @override
+  Widget build(BuildContext context) {
+    context.select<SubjectProvider, int>((provider) => provider.filterRevision);
+    final provider = context.read<SubjectProvider>();
+    return _CheckboxDropdown<SubjectFilter>(
+      buttonKey: const ValueKey('status-dropdown-button'),
+      indicatorKey: const ValueKey('status-filter-active-indicator'),
+      label: 'Estado',
+      allSelected: provider.allStatusFiltersSelected,
+      options: [
+        for (final filter in statusFilterOptions)
+          _DropdownOption(
+            value: filter,
+            label: '${filter.label} (${provider.countFor(filter)})',
+            selected: provider.isStatusFilterSelected(filter),
+            key: ValueKey('status-option-${filter.name}'),
+          ),
+      ],
+      onToggle: provider.toggleStatusFilter,
     );
   }
 }
@@ -140,18 +172,11 @@ class _CheckboxDropdown<T> extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
-    return MenuAnchor(
-      style: MenuStyle(
-        backgroundColor: WidgetStatePropertyAll(scheme.surface),
-        side: const WidgetStatePropertyAll(
-          BorderSide(color: Color(0xFFD8DEE6)),
-        ),
-        shape: WidgetStatePropertyAll(
-          RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-        ),
-      ),
+    return _FilterMenu(
+      buttonKey: buttonKey,
+      indicatorKey: indicatorKey,
+      label: label,
+      allSelected: allSelected,
       menuChildren: [
         for (final option in options)
           KeyedSubtree(
@@ -164,6 +189,40 @@ class _CheckboxDropdown<T> extends StatelessWidget {
             ),
           ),
       ],
+    );
+  }
+}
+
+class _FilterMenu extends StatelessWidget {
+  const _FilterMenu({
+    required this.buttonKey,
+    required this.indicatorKey,
+    required this.label,
+    required this.allSelected,
+    required this.menuChildren,
+  });
+
+  final Key buttonKey;
+  final Key indicatorKey;
+  final String label;
+  final bool allSelected;
+  final List<Widget> menuChildren;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    return MenuAnchor(
+      style: MenuStyle(
+        backgroundColor: WidgetStatePropertyAll(scheme.surface),
+        side: const WidgetStatePropertyAll(
+          BorderSide(color: Color(0xFFD8DEE6)),
+        ),
+        shape: WidgetStatePropertyAll(
+          RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        ),
+      ),
+      menuChildren: menuChildren,
       builder: (context, controller, child) {
         return OutlinedButton(
           key: buttonKey,

@@ -16,37 +16,27 @@ class HomeScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final provider = context.watch<SubjectProvider>();
+    final state = context
+        .select<SubjectProvider, ({String careerName, bool loaded})>(
+          (provider) =>
+              (careerName: provider.careerName, loaded: provider.loaded),
+        );
     return Scaffold(
       appBar: AppBar(
         titleSpacing: 16,
         title: _CareerTitle(
-          name: provider.careerName,
-          editable: provider.editMode,
+          name: state.careerName,
           onEdit: () => _editCareerName(context),
         ),
         actions: [
-          if (provider.editMode) ...[
-            IconButton(
-              key: const ValueKey('excel-template-button'),
-              tooltip: 'Exportar Plan',
-              icon: const Icon(Icons.download_outlined),
-              onPressed: () => _downloadTemplate(context),
-            ),
-            IconButton(
-              key: const ValueKey('excel-import-button'),
-              tooltip: 'Importar Plan',
-              icon: const Icon(Icons.upload_file_outlined),
-              onPressed: () => _importFromExcel(context),
-            ),
-          ],
+          const _EditActions(),
           const Padding(
             padding: EdgeInsets.only(left: 4, right: 12),
             child: Center(child: ModeSwitch()),
           ),
         ],
       ),
-      body: provider.loaded
+      body: state.loaded
           ? const _PlanBody()
           : const Center(
               child: Column(
@@ -67,39 +57,34 @@ class _PlanBody extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final provider = context.watch<SubjectProvider>();
+    final state = context
+        .select<
+          SubjectProvider,
+          ({
+            String? loadError,
+            String? saveError,
+            List<Subject> visibleSubjects,
+            SubjectIndex catalogIndex,
+          })
+        >(
+          (provider) => (
+            loadError: provider.loadError,
+            saveError: provider.saveError,
+            visibleSubjects: provider.visibleSubjects,
+            catalogIndex: provider.catalogIndex,
+          ),
+        );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         const FilterBar(),
-        if (provider.loadError != null || provider.saveError != null)
-          _MessageBanner(message: provider.saveError ?? provider.loadError!),
-        if (provider.editMode)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 0, 12, 4),
-            child: Align(
-              alignment: Alignment.centerLeft,
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 1120),
-                child: FilledButton.icon(
-                  key: const ValueKey('add-subject'),
-                  style: FilledButton.styleFrom(
-                    minimumSize: const Size(0, 40),
-                    padding: const EdgeInsets.symmetric(horizontal: 14),
-                    visualDensity: VisualDensity.compact,
-                  ),
-                  onPressed: () => _addSubject(context),
-                  icon: const Icon(Icons.add, size: 18),
-                  label: const Text('Agregar materia'),
-                ),
-              ),
-            ),
-          ),
+        if (state.loadError != null || state.saveError != null)
+          _MessageBanner(message: state.saveError ?? state.loadError!),
+        const _AddSubjectBar(),
         Expanded(
           child: _SubjectBoard(
-            subjects: provider.visibleSubjects,
-            catalog: provider.subjects,
-            editMode: provider.editMode,
+            subjects: state.visibleSubjects,
+            catalogIndex: state.catalogIndex,
           ),
         ),
       ],
@@ -107,16 +92,99 @@ class _PlanBody extends StatelessWidget {
   }
 }
 
+/// Acciones del AppBar que dependen del modo. Vive en una posición fija para
+/// que activar/desactivar el modo no recree al resto de los widgets vecinos.
+class _EditActions extends StatelessWidget {
+  const _EditActions();
+
+  @override
+  Widget build(BuildContext context) {
+    final editMode = context.select<SubjectProvider, bool>(
+      (provider) => provider.editMode,
+    );
+    if (!editMode) {
+      return const SizedBox.shrink();
+    }
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        IconButton(
+          key: const ValueKey('excel-template-button'),
+          tooltip: 'Exportar Plan',
+          icon: const Icon(Icons.download_outlined),
+          onPressed: () => _downloadTemplate(context),
+        ),
+        IconButton(
+          key: const ValueKey('excel-import-button'),
+          tooltip: 'Importar Plan',
+          icon: const Icon(Icons.upload_file_outlined),
+          onPressed: () => _importFromExcel(context),
+        ),
+      ],
+    );
+  }
+}
+
+/// Barra exclusiva del modo edición. Mantenerla siempre en la misma posición
+/// evita que el tablero y las tarjetas se desmonten al alternar el modo.
+class _AddSubjectBar extends StatelessWidget {
+  const _AddSubjectBar();
+
+  @override
+  Widget build(BuildContext context) {
+    final editMode = context.select<SubjectProvider, bool>(
+      (provider) => provider.editMode,
+    );
+    if (!editMode) {
+      return const SizedBox.shrink();
+    }
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 0, 12, 4),
+      child: Align(
+        alignment: Alignment.centerLeft,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 1120),
+          child: FilledButton.icon(
+            key: const ValueKey('add-subject'),
+            style: FilledButton.styleFrom(
+              minimumSize: const Size(0, 40),
+              padding: const EdgeInsets.symmetric(horizontal: 14),
+              visualDensity: VisualDensity.compact,
+            ),
+            onPressed: () => _addSubject(context),
+            icon: const Icon(Icons.add, size: 18),
+            label: const Text('Agregar materia'),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _SubjectBoard extends StatelessWidget {
-  const _SubjectBoard({
-    required this.subjects,
-    required this.catalog,
-    required this.editMode,
-  });
+  const _SubjectBoard({required this.subjects, required this.catalogIndex});
+
+  static const _lazyThreshold = 8;
 
   final List<Subject> subjects;
-  final List<Subject> catalog;
-  final bool editMode;
+  final SubjectIndex catalogIndex;
+
+  Widget _buildCard(BuildContext context, Subject subject, double cardWidth) {
+    return SizedBox(
+      key: ValueKey('subject-slot-${subject.code}'),
+      width: cardWidth,
+      child: SubjectCard(
+        key: ValueKey('subject-${subject.code}'),
+        subject: subject,
+        evaluation: catalogIndex.evaluateEnrollment(subject),
+        prerequisites: catalogIndex.evaluatePrerequisites(subject),
+        onStatusChanged: (status) => _setStatus(context, subject.id, status),
+        onEdit: () => _edit(context, subject),
+        onPrerequisites: () => _editPrerequisites(context, subject),
+        onDelete: () => _delete(context, subject),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -130,50 +198,72 @@ class _SubjectBoard extends StatelessWidget {
       );
     }
 
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        const spacing = 12.0;
-        // En Android el primer frame puede llegar con ancho 0 antes de que la
-        // ventana publique sus métricas. Evitamos calcular anchos negativos.
-        final availableWidth = constraints.maxWidth - 24;
-        if (availableWidth <= 0) {
-          return const SizedBox.shrink();
-        }
-        final wide = constraints.maxWidth >= 900;
-        final contentWidth = wide
-            ? availableWidth.clamp(0.0, 1120.0).toDouble()
-            : availableWidth;
-        final columns = contentWidth >= 760 ? 2 : 1;
-        final cardWidth = columns == 1
-            ? contentWidth
-            : (contentWidth - spacing) / 2;
+    const spacing = 12.0;
+    // Usamos el ancho de la ventana en lugar de LayoutBuilder para que los
+    // cambios de alto (como mostrar la barra de edición) no reconstruyan las
+    // tarjetas ni recalculen sus correlativas.
+    final viewWidth = MediaQuery.sizeOf(context).width;
+    // En Android el primer frame puede llegar con ancho 0 antes de que la
+    // ventana publique sus métricas. Evitamos calcular anchos negativos.
+    final availableWidth = viewWidth - 24;
+    if (availableWidth <= 0) {
+      return const SizedBox.shrink();
+    }
+    final wide = viewWidth >= 900;
+    final contentWidth = wide
+        ? availableWidth.clamp(0.0, 1120.0).toDouble()
+        : availableWidth;
+    final columns = contentWidth >= 760 ? 2 : 1;
+    final cardWidth = columns == 1
+        ? contentWidth
+        : (contentWidth - spacing) / 2;
+    final padding = EdgeInsets.fromLTRB(12, 4, 12, bottomInset + 28.0);
+
+    // Para planes chicos conservamos un scroll simple; con planes grandes
+    // construimos solo las filas visibles y evaluamos sus correlativas al
+    // vuelo, evitando armar decenas de tarjetas en cada cambio de estado.
+    if (subjects.length <= _lazyThreshold) {
+      return Align(
+        alignment: Alignment.topCenter,
+        child: SingleChildScrollView(
+          padding: padding,
+          child: Wrap(
+            spacing: spacing,
+            runSpacing: spacing,
+            children: [
+              for (final subject in subjects)
+                _buildCard(context, subject, cardWidth),
+            ],
+          ),
+        ),
+      );
+    }
+
+    final rowCount = (subjects.length + columns - 1) ~/ columns;
+    return ListView.builder(
+      key: const PageStorageKey('subject-board-list'),
+      padding: padding,
+      itemCount: rowCount,
+      itemBuilder: (_, rowIndex) {
+        final start = rowIndex * columns;
+        final end = (start + columns).clamp(0, subjects.length);
         return Align(
           alignment: Alignment.topCenter,
-          child: SingleChildScrollView(
-            padding: EdgeInsets.fromLTRB(12, 4, 12, bottomInset + 28.0),
-            child: Wrap(
-              spacing: spacing,
-              runSpacing: spacing,
-              children: [
-                for (final subject in subjects)
-                  SizedBox(
-                    key: ValueKey('subject-slot-${subject.code}'),
-                    width: cardWidth,
-                    child: SubjectCard(
-                      key: ValueKey('subject-${subject.code}'),
-                      subject: subject,
-                      evaluation: evaluateEnrollment(subject, catalog),
-                      prerequisites: evaluatePrerequisites(subject, catalog),
-                      editMode: editMode,
-                      onStatusChanged: (status) =>
-                          _setStatus(context, subject.id, status),
-                      onEdit: () => _edit(context, subject),
-                      onPrerequisites: () =>
-                          _editPrerequisites(context, subject),
-                      onDelete: () => _delete(context, subject),
-                    ),
-                  ),
-              ],
+          child: Padding(
+            padding: EdgeInsets.only(
+              bottom: rowIndex == rowCount - 1 ? 0 : spacing,
+            ),
+            child: SizedBox(
+              width: contentWidth,
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  for (var index = start; index < end; index++) ...[
+                    if (index > start) SizedBox(width: spacing),
+                    _buildCard(context, subjects[index], cardWidth),
+                  ],
+                ],
+              ),
             ),
           ),
         );
@@ -215,18 +305,16 @@ class _MessageBanner extends StatelessWidget {
 }
 
 class _CareerTitle extends StatelessWidget {
-  const _CareerTitle({
-    required this.name,
-    required this.editable,
-    required this.onEdit,
-  });
+  const _CareerTitle({required this.name, required this.onEdit});
 
   final String name;
-  final bool editable;
   final VoidCallback onEdit;
 
   @override
   Widget build(BuildContext context) {
+    final editable = context.select<SubjectProvider, bool>(
+      (provider) => provider.editMode,
+    );
     final title = Text(name, maxLines: 1, overflow: TextOverflow.ellipsis);
     if (!editable) {
       return title;

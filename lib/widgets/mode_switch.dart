@@ -9,7 +9,9 @@ class ModeSwitch extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final provider = context.watch<SubjectProvider>();
+    final editMode = context.select<SubjectProvider, bool>(
+      (provider) => provider.editMode,
+    );
     final scheme = Theme.of(context).colorScheme;
     return SegmentedButton<bool>(
       key: const ValueKey('mode-switch'),
@@ -36,9 +38,9 @@ class ModeSwitch extends StatelessWidget {
           tooltip: 'Edición',
         ),
       ],
-      selected: {provider.editMode},
+      selected: {editMode},
       onSelectionChanged: (selection) {
-        provider.setEditMode(selection.first);
+        context.read<SubjectProvider>().setEditMode(selection.first);
       },
     );
   }

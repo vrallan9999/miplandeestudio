@@ -32,6 +32,11 @@ void main() {
 
     expect(tester.takeException(), isNull);
     expect(find.text('Guardar correlativas'), findsOneWidget);
+    // Las filas muestran solo código y nombre, sin subtítulo de estado/nivel.
+    expect(find.textContaining('Pregrado'), findsNothing);
+    expect(find.textContaining('Licenciatura'), findsNothing);
+    expect(find.textContaining('Pendiente ·'), findsNothing);
+    expect(find.textContaining('Cursando ·'), findsNothing);
   });
 
   testWidgets(
@@ -109,6 +114,12 @@ void main() {
 
     expect(tester.takeException(), isNull);
     expect(find.text('Editar materia'), findsOneWidget);
+    expect(
+      find.text(
+        'Cursando y Promocionado solo se permiten si las correlativas ya están promocionadas.',
+      ),
+      findsNothing,
+    );
 
     // Ubicación temporal separada en Año y Periodo, precargada desde el
     // modelo existente.

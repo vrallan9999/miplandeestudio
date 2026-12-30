@@ -26,18 +26,19 @@ class _PrerequisitesDialog extends StatefulWidget {
 
 class _PrerequisitesDialogState extends State<_PrerequisitesDialog> {
   late final Set<String> _selected;
+  late final PrerequisiteGraph _graph;
 
   @override
   void initState() {
     super.initState();
     _selected = widget.subject.prerequisites.toSet();
+    _graph = PrerequisiteGraph(widget.catalog);
   }
 
   String? get _cycleMessage {
-    if (!prerequisitesCreateCycle(
+    if (!_graph.createsCycle(
       code: widget.subject.code,
       prerequisites: _selected.toList(),
-      catalog: widget.catalog,
     )) {
       return null;
     }
@@ -72,11 +73,9 @@ class _PrerequisitesDialogState extends State<_PrerequisitesDialog> {
                   for (final option in options)
                     CheckboxListTile(
                       contentPadding: EdgeInsets.zero,
+                      dense: true,
                       value: _selected.contains(option.code),
                       title: Text('${option.code} · ${option.name}'),
-                      subtitle: Text(
-                        '${option.status.label} · ${option.degreeLevel.label}',
-                      ),
                       onChanged: (checked) {
                         setState(() {
                           if (checked ?? false) {

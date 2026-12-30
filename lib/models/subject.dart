@@ -238,7 +238,13 @@ class SubjectTermParts {
   final String period;
 }
 
+final Map<String, SubjectTermParts> _subjectTermCache = {};
+
 SubjectTermParts parseSubjectTerm(String term) {
+  final cached = _subjectTermCache[term];
+  if (cached != null) {
+    return cached;
+  }
   final yearMatch =
       _yearAfterPattern.firstMatch(term) ?? _yearBeforePattern.firstMatch(term);
 
@@ -246,18 +252,19 @@ SubjectTermParts parseSubjectTerm(String term) {
   final periodNumber = _periodNumberFromText(term);
   final hasPeriodWord = _periodWordPresencePattern.hasMatch(term);
 
+  final SubjectTermParts parsed;
   if (yearNumber != null || periodNumber.isNotEmpty) {
     // Los términos antiguos "1° Cuatrimestre" no tenían año explícito:
     // se interpretan como primer año para poder editarlos sin perder datos.
     final year = yearNumber ?? (hasPeriodWord ? '1' : '');
-    return SubjectTermParts(year: year, period: periodNumber);
+    parsed = SubjectTermParts(year: year, period: periodNumber);
+  } else {
+    final match = _termNumberPattern.firstMatch(term);
+    parsed = match != null
+        ? SubjectTermParts(year: match.group(0)!, period: '')
+        : const SubjectTermParts(year: '', period: '');
   }
-
-  final match = _termNumberPattern.firstMatch(term);
-  if (match != null) {
-    return SubjectTermParts(year: match.group(0)!, period: '');
-  }
-  return const SubjectTermParts(year: '', period: '');
+  return _subjectTermCache[term] = parsed;
 }
 
 /// Año de cursada de una materia ("1", "2", ...). Vacío si el término no
@@ -373,22 +380,66 @@ int? subjectTermNumber(String term) {
   return int.tryParse(match.group(0)!);
 }
 
+/// Prioridad de estado usada al resolver duplicados de una misma materia.
+int subjectStatusPriority(SubjectStatus status) => switch (status) {
+  SubjectStatus.pendiente => 0,
+  SubjectStatus.enCurso => 1,
+  SubjectStatus.aprobado => 2,
+};
+
+/// Puntaje de completitud usado al resolver duplicados de una misma materia.
+int subjectCompletenessScore(Subject subject, {bool includeName = true}) {
+  var score = 0;
+  final termParts = parseSubjectTerm(subject.term);
+  if (termParts.year.isNotEmpty) {
+    score += 20;
+  }
+  if (termParts.period.isNotEmpty) {
+    score += 20;
+  }
+  if (subject.prerequisites.isNotEmpty) {
+    score += 100 + subject.prerequisites.length * 10;
+  }
+  if (includeName && subject.name.trim().isNotEmpty) {
+    score += 1;
+  }
+  return score;
+}
+
+/// Decide si [candidate] reemplaza a [current] cuando ambos comparten código.
+bool isBetterSubjectDuplicate(
+  Subject candidate,
+  Subject current, {
+  bool includeName = true,
+}) {
+  final byStatus = subjectStatusPriority(candidate.status)
+      .compareTo(subjectStatusPriority(current.status));
+  if (byStatus != 0) {
+    return byStatus > 0;
+  }
+  return subjectCompletenessScore(candidate, includeName: includeName) >
+      subjectCompletenessScore(current, includeName: includeName);
+}
+
 /// Ordena por año y periodo ascendente y deja al final las materias sin
 /// número. El desempate es estable: conserva el índice de origen de la lista
 /// recibida (orden de importación o creación manual).
 List<Subject> sortSubjectsByTerm(List<Subject> subjects) {
   final indexed = [
     for (var index = 0; index < subjects.length; index++)
-      (origin: index, subject: subjects[index]),
+      (
+        origin: index,
+        subject: subjects[index],
+        optative: subjects[index].isOptative,
+        termNumber: subjectTermNumber(subjects[index].term),
+      ),
   ];
   indexed.sort((a, b) {
-    final aOptative = a.subject.isOptative;
-    final bOptative = b.subject.isOptative;
-    if (aOptative != bOptative) {
-      return aOptative ? 1 : -1;
+    if (a.optative != b.optative) {
+      return a.optative ? 1 : -1;
     }
-    final aNumber = subjectTermNumber(a.subject.term);
-    final bNumber = subjectTermNumber(b.subject.term);
+    final aNumber = a.termNumber;
+    final bNumber = b.termNumber;
     if (aNumber != bNumber) {
       if (aNumber == null) {
         return 1;
